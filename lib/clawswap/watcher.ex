@@ -12,6 +12,7 @@ defmodule Clawswap.Watcher do
   `exit` (restarts the watcher after a switch changed its config), `refresh_git` (false skips git fetch),
   `open_url` (opens a link in the browser; `open_url/1` by default).
   `run_walk` (runs a walkthrough: `Clawswap.Walkthrough.run/3`, or a stand-in in tests),
+  `head_ms` (how often it looks whether the checkout moved without clawswap, see `check_head/1`; nil never),
   `group_leader` (`{:log, id}`: the project's `Clawswap.ProjectLog`, in the daemon), `refused_ms` (how long
   a refusal shows; a minute by default).
   """
@@ -27,6 +28,8 @@ defmodule Clawswap.Watcher do
   # A refused switch or pull (nothing ran) shows this long, like a failed key on the deck, unless what
   # refused it is fixed before then.
   @refused_ms 60_000
+  # How often it looks whether HEAD moved without clawswap (a git pull in a shell, another tool's checkout).
+  @head_ms 2000
 
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
 
@@ -103,6 +106,11 @@ defmodule Clawswap.Watcher do
       open_url: opts[:open_url] || (&open_url/1),
       run_walk: opts[:run_walk] || (&Walkthrough.run/3),
       refused_ms: opts[:refused_ms] || @refused_ms,
+      # The commit the servers were last started on (or the checkout was on when the watcher started), and
+      # a new HEAD seen once, waiting for a second look to show it has settled.
+      head: Git.head_or_nil(project.root),
+      head_seen: nil,
+      busy_paths: Git.busy_paths(project.root),
       pr_cache: nil,
       refreshing: nil,
       again: false,
@@ -166,6 +174,8 @@ defmodule Clawswap.Watcher do
       end
 
     :timer.send_interval(@fallback_ms, :refresh_now)
+    head_ms = Keyword.get(opts, :head_ms, @head_ms)
+    if project[:follow_checkout] != false and head_ms, do: :timer.send_interval(head_ms, :check_head)
     {:ok, start_refresh(state)}
   end
 
@@ -290,6 +300,8 @@ defmodule Clawswap.Watcher do
       state.exit.(75)
     end
 
+    # The run moved HEAD itself: that isn't a move to catch up with.
+    state = %{state | head: Git.head_or_nil(state.project.root), head_seen: nil}
     {:noreply, start_refresh(state)}
   end
 
@@ -334,6 +346,8 @@ defmodule Clawswap.Watcher do
   end
 
   def handle_info(:refresh_now, state), do: {:noreply, start_refresh(%{state | debounce: nil})}
+
+  def handle_info(:check_head, state), do: {:noreply, check_head(state)}
 
   def handle_info({:refusal_shown, at}, state) do
     case state.view.switch do
@@ -590,12 +604,62 @@ defmodule Clawswap.Watcher do
     {{:error, status, message}, state}
   end
 
-  defp start_run(state, run) do
+  # Whether HEAD moved without clawswap since it last looked (a `git pull` or `git checkout` in a shell, a
+  # tool's or Claude's): the files under the servers changed, and a Phoenix server, say, refuses to reload
+  # once its config or deps have. When the new HEAD is still there on the next look (so a rebase or a pull
+  # part way through isn't caught mid-way), it catches up as a pull would, without the checkout: the steps
+  # for what changed since the servers last started, and the servers restarted. A move by commits made in
+  # the checkout changes no file, so it only notes the new commit.
+  defp check_head(state) do
+    cond do
+      running?(state.view) or queued?(state.view) or Enum.any?(state.busy_paths, &File.exists?/1) ->
+        %{state | head_seen: nil}
+
+      true ->
+        case Git.head_or_nil(state.project.root) do
+          nil -> state
+          head when head == state.head -> %{state | head_seen: nil}
+          head when head != state.head_seen -> %{state | head_seen: head}
+          head -> moved_outside(%{state | head_seen: nil}, head)
+        end
+    end
+  end
+
+  defp moved_outside(state, head) do
+    %{project: project, head: from} = state
+    root = project.root
+    state = %{state | head: head}
+    branch = Git.current_branch(root).branch
+    short = String.slice(head, 0, 7)
+    # What the servers last caught up to (a commit made here since is in the checkout but not yet run, so
+    # it's included), else where HEAD was.
+    base = Enum.find([Config.read_local(project)["updated"], from], &(&1 && match?({:ok, _}, Git.changed(root, &1, head))))
+    changed_paths = if base, do: elem(Git.changed(root, base, head), 1), else: []
+
+    cond do
+      from && Git.only_commits?(root, from, head) ->
+        log("Committed #{short} on #{branch}")
+        soon(state)
+
+      changed_paths == [] and Config.owed(project) == [] ->
+        log("The checkout moved to #{branch} (#{short}) without clawswap; nothing changed that needs a restart")
+        note_update(project, head, [])
+        soon(state)
+
+      true ->
+        log("The checkout moved to #{branch} (#{short}) without clawswap: catching up")
+        state = %{state | view: %{state.view | current: %{branch: branch, sha: head}}}
+        {_, state} = start_run(state, %{target: branch, pull: true, outside: true}, base)
+        state
+    end
+  end
+
+  defp start_run(state, run, before \\ nil) do
     run = Map.merge(run, %{phase: "running", step: "Stopping servers", error: nil, notes: [], at: now()})
     state = changed(put_in(state.view.switch, run))
     watcher = self()
     %{project: project, servers: servers, run_step: run_step} = state
-    before = state.view.current && state.view.current.sha
+    before = before || (state.view.current && state.view.current.sha)
     Task.Supervisor.start_child(Clawswap.TaskSupervisor, Clawswap.ProjectLog.wrap(fn -> do_switch(watcher, project, servers, run_step, run, before) end))
     reply_ok(state)
   end
@@ -603,7 +667,15 @@ defmodule Clawswap.Watcher do
   defp do_switch(watcher, project, servers, run_step, run, before) do
     %{target: target} = run
     update = fn changes -> GenServer.cast(watcher, {:run, changes}) end
-    log(if run.pull, do: "Pulling #{target}", else: "Switching to #{target}")
+
+    log(
+      cond do
+        run[:outside] -> "Catching up with #{target}"
+        run.pull -> "Pulling #{target}"
+        true -> "Switching to #{target}"
+      end
+    )
+
     # The step is kept here too, so a failure can say where it happened.
     step = fn label ->
       Process.put(:clawswap_step, label)
@@ -612,11 +684,21 @@ defmodule Clawswap.Watcher do
 
     {phase, changed_paths} =
       try do
-        note = if run.pull, do: "Pulling #{target}...", else: "Switching to #{target}..."
+        note =
+          cond do
+            run[:outside] -> "The checkout moved to #{target}: catching up..."
+            run.pull -> "Pulling #{target}..."
+            true -> "Switching to #{target}..."
+          end
+
         Process.put(:clawswap_step, "Stopping servers")
         Enum.each(project.server_names, &servers.stop.(&1, note))
-        step.("Checking out #{target}")
-        checkout!(project.root, target)
+        # A checkout that moved without clawswap is already there.
+        unless run[:outside] do
+          step.("Checking out #{target}")
+          checkout!(project.root, target)
+        end
+
         after_sha = Git.head(project.root)
         changed_paths = if before && before != after_sha, do: elem(Git.changed(project.root, before, after_sha), 1), else: []
 

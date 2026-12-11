@@ -65,8 +65,21 @@ new it does nothing and leaves the servers running. The page's Pull button, a <s
 <code>clawswap pull</code> all do it, and each shows how many commits the checkout is behind.</p>
 
 <h2 id="manual">After a manual checkout or pull</h2>
-<p>If you move the checkout yourself with git, run <code>clawswap update</code>: it runs the steps for what changed
-since they last ran. <code>clawswap up</code> does the same in a new session's <code>clawswap</code> pane, before its servers start.</p>
+<p>The watcher looks at the checkout's HEAD every 2 seconds. When it moves without clawswap (a <code>git pull</code>
+or <code>git checkout</code> in a shell, or a tool or Claude doing one) and is still there on the next look, it
+catches up as a pull would, without the checkout: the servers stop, the steps run for what changed since they last
+ran, and the servers start again. So a Phoenix server that would otherwise stop with "You must restart your
+server after changing configuration files or your dependencies" is restarted on the new config. The page's Pull
+button spins while it runs, and the <code>clawswap</code> pane says "The checkout moved to &lt;branch&gt; without
+clawswap: catching up".</p>
+<ul>
+  <li>A commit made in the checkout (<code>git commit</code>, <code>--amend</code>) changes no file, so the servers
+  carry on. Its changes are caught up with by the next move that isn't a commit.</li>
+  <li>It waits while git is part way through something (a merge, a rebase, a lock on the index).</li>
+  <li>Set <a href="configuration.html#keys"><code>follow_checkout: false</code></a> to turn it off.</li>
+</ul>
+<p>While clawswap isn't running, <code>clawswap up</code> catches up in a new session's <code>clawswap</code> pane before
+its servers start, and <code>clawswap update</code> runs the steps for what changed since they last ran.</p>
 
 <h2 id="list">Which branches are listed</h2>
 <ul>

@@ -37,7 +37,8 @@ defmodule Clawswap.WatcherTest do
              servers: servers,
              run_step: fn step -> send(me, {:call, step.name}) && :ok end,
              exit: &send(me, {:exit, &1}),
-             quiet: true
+             quiet: true,
+             head_ms: nil
            ],
            opts
          )}
@@ -261,6 +262,63 @@ defmodule Clawswap.WatcherTest do
     assert Watcher.state(w).switch.phase == "done"
     assert calls() == ["stop phx", "stop vite", "deps", "start phx", "start vite"]
     TestRepo.until(fn -> Watcher.refresh(w).upstream.behind == 0 end)
+  end
+
+  test "catches up when the checkout moves without clawswap, as a pull would", %{dir: dir, work: work, project: project, start: start} do
+    w = start.(head_ms: 20)
+    Watcher.refresh(w)
+
+    # Someone else pushes a config and deps change to claude-main, and it's pulled in a shell.
+    TestRepo.git(dir, ["clone", "-q", "origin.git", "other"])
+    TestRepo.write("#{dir}/other/backend/config/dev.exs", "import Config\n")
+    TestRepo.write("#{dir}/other/backend/mix.lock", "%{}\n")
+    TestRepo.git("#{dir}/other", ["add", "."])
+    TestRepo.git("#{dir}/other", ["commit", "-qm", "config"])
+    TestRepo.git("#{dir}/other", ["push", "-q", "origin", "claude-main"])
+    TestRepo.git(work, ["pull", "-q", "--ff-only"])
+
+    TestRepo.until(fn -> match?(%{outside: true, phase: "done"}, Watcher.state(w).switch) end)
+    assert calls() == ["stop phx", "stop vite", "deps", "start phx", "start vite"]
+    assert Config.read_local(project)["updated"] == String.trim(TestRepo.git(work, ["rev-parse", "HEAD"]))
+
+    # A checkout of another branch by hand (which hasn't that mix.lock): its steps run, and the servers restart.
+    TestRepo.git(work, ["checkout", "-q", "claude/new-thing"])
+    TestRepo.until(fn -> match?(%{target: "claude/new-thing", outside: true, phase: "done"}, Watcher.state(w).switch) end)
+    assert calls() == ["stop phx", "stop vite", "npm", "deps", "schema", "access", "start phx", "start vite"]
+    assert Watcher.state(w).current.branch == "claude/new-thing"
+  end
+
+  test "leaves the servers alone after a commit made in the checkout, or a move that changes nothing", %{work: work, start: start} do
+    w = start.(head_ms: 20)
+    Watcher.refresh(w)
+
+    TestRepo.write("#{work}/backend/mix.lock", "%{}\n")
+    TestRepo.git(work, ["add", "."])
+    TestRepo.git(work, ["commit", "-qm", "deps"])
+    TestRepo.git(work, ["commit", "-q", "--amend", "-m", "deps, again"])
+    TestRepo.until(fn -> Watcher.refresh(w).current.sha == String.trim(TestRepo.git(work, ["rev-parse", "HEAD"])) end)
+    Process.sleep(100)
+    assert calls() == []
+
+    # A new branch where HEAD is: HEAD didn't move.
+    TestRepo.git(work, ["checkout", "-qb", "claude/same"])
+    Process.sleep(100)
+    assert calls() == []
+
+    # Taking the commit back out by hand does change a file: the deps step runs.
+    TestRepo.git(work, ["reset", "-q", "--hard", "HEAD~1"])
+    TestRepo.until(fn -> match?(%{outside: true, phase: "done"}, Watcher.state(w).switch) end)
+    assert calls() == ["stop phx", "stop vite", "deps", "start phx", "start vite"]
+  end
+
+  test "doesn't follow the checkout with follow_checkout: false", %{work: work, start: start} do
+    project = Config.normalise(TestRepo.bmx_config() ++ [follow_checkout: false], root: work)
+    w = start.(head_ms: 20, project: project)
+    Watcher.refresh(w)
+    TestRepo.git(work, ["checkout", "-q", "claude/new-thing"])
+    Process.sleep(150)
+    assert calls() == []
+    assert Watcher.state(w).switch == nil
   end
 
   test "opens the Claude Code session in a branch's commits", %{work: work, start: start} do
