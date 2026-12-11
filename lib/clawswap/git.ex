@@ -118,6 +118,41 @@ defmodule Clawswap.Git do
 
   def head(root), do: String.trim(git!(root, ["rev-parse", "HEAD"]))
 
+  @doc "HEAD's commit, or nil when there's none yet (or git can't say)."
+  def head_or_nil(root) do
+    case git(root, ["rev-parse", "--verify", "--quiet", "HEAD"]) do
+      {:ok, sha} -> String.trim(sha)
+      {:error, _} -> nil
+    end
+  end
+
+  # What git leaves in .git while it's part way through changing the checkout.
+  @busy ~w(index.lock HEAD.lock MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply)
+
+  @doc "The paths that are there while git is part way through changing the checkout (a merge, a rebase...)."
+  def busy_paths(root), do: Enum.map(@busy, &git_path(root, &1))
+
+  @doc """
+  Whether HEAD moved from `from` to `to` only by commits made in the checkout (`git commit`, `--amend`), which
+  change no file: the reflog's moves since `from` were all commits. False when it can't tell.
+  """
+  def only_commits?(root, from, to) do
+    with {:ok, out} <- git(root, ["reflog", "-n", "50", "--format=%H %gs", "HEAD"]),
+         [{^to, _} | _] = moves <- out |> String.split("\n", trim: true) |> Enum.map(&reflog_entry/1),
+         {since, [_ | _]} <- Enum.split_while(moves, fn {sha, _} -> sha != from end) do
+      Enum.all?(since, fn {_, message} -> message =~ ~r/^commit( \((amend|initial)\))?:/ end)
+    else
+      _ -> false
+    end
+  end
+
+  defp reflog_entry(line) do
+    case String.split(line, " ", parts: 2) do
+      [sha, message] -> {sha, message}
+      [sha] -> {sha, ""}
+    end
+  end
+
   @doc """
   Tracked files with changes (untracked ones don't stop a checkout unless they'd be overwritten, and git
   says so then).

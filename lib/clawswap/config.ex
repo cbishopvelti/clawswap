@@ -76,6 +76,9 @@ defmodule Clawswap.Config do
       overrides: overrides,
       # A switch that changes these restarts the watcher, so it runs the new config.
       restart: Plan.matcher([file | overrides] ++ List.wrap(config[:restart_when])),
+      # When the checkout moves without clawswap (a git pull or checkout in a shell), catch up as a pull
+      # would: run the steps for what changed and restart the servers.
+      follow_checkout: config[:follow_checkout] != false,
       # Walkthrough scripts, relative to the config's folder (see Clawswap.Walkthrough).
       walkthroughs: config[:walkthroughs] || "walkthroughs",
       # Browser tests (`clawswap test`), relative to the config's folder (see Clawswap.BrowserTests).
