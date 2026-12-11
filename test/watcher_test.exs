@@ -279,6 +279,29 @@ defmodule Clawswap.WatcherTest do
     TestRepo.until(fn -> Watcher.refresh(w).upstream.behind == 0 end)
   end
 
+  test "a pull with nothing new catches up with a move no watcher saw", %{dir: dir, work: work, project: project, start: start} do
+    Config.mark_updated(project, String.trim(TestRepo.git(work, ["rev-parse", "HEAD"])))
+
+    # A deps change is pulled in a shell while nothing follows the checkout (the daemon was down, or older).
+    TestRepo.git(dir, ["clone", "-q", "origin.git", "other"])
+    TestRepo.write("#{dir}/other/backend/mix.lock", "%{}\n")
+    TestRepo.git("#{dir}/other", ["add", "."])
+    TestRepo.git("#{dir}/other", ["commit", "-qm", "deps"])
+    TestRepo.git("#{dir}/other", ["push", "-q", "origin", "claude-main"])
+    TestRepo.git(work, ["pull", "-q", "--ff-only"])
+
+    w = start.([])
+    assert {:ok, %{upstream: %{behind: 0}}} = Watcher.pull(w)
+    TestRepo.until(fn -> finished?(w) end)
+    assert %{outside: true, phase: "done"} = Watcher.state(w).switch
+    assert calls() == ["stop phx", "stop vite", "deps", "start phx", "start vite"]
+    assert Config.read_local(project)["updated"] == String.trim(TestRepo.git(work, ["rev-parse", "HEAD"]))
+
+    # Caught up: the next pull has nothing to do.
+    assert {:ok, %{switch: %{notes: ["Already up to date"]}}} = Watcher.pull(w)
+    assert calls() == []
+  end
+
   test "catches up when the checkout moves without clawswap, as a pull would", %{dir: dir, work: work, project: project, start: start} do
     w = start.(head_ms: 20)
     Watcher.refresh(w)
