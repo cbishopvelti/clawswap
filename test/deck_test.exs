@@ -110,7 +110,13 @@ defmodule Clawswap.DeckTest do
 
   test "draws keys from the watcher and posts presses to it" do
     me = self()
-    deck = start(fn method, url, body -> send(me, {:request, method, url, body}) && {:ok, 200, @state} end)
+
+    deck =
+      start(fn method, url, body ->
+        send(me, {:request, method, url, body})
+        {:ok, 200, @state}
+      end)
+
     appear(deck, "a", %{}, 0, 0)
     Deck.poll(deck)
     assert image("a") =~ "claude-main"
@@ -126,8 +132,13 @@ defmodule Clawswap.DeckTest do
 
     deck =
       start(fn
-        :post, "http://dev/claude", body -> send(me, {:request, :post, "claude", body}) && {:ok, 200, %{"url" => "https://claude.ai/code/x"}}
-        method, url, body -> send(me, {:request, method, url, body}) && {:ok, 200, @state}
+        :post, "http://dev/claude", body ->
+          send(me, {:request, :post, "claude", body})
+          {:ok, 200, %{"url" => "https://claude.ai/code/x"}}
+
+        method, url, body ->
+          send(me, {:request, method, url, body})
+          {:ok, 200, @state}
       end)
 
     appear(deck, "a", %{}, 0, 0)
@@ -168,7 +179,8 @@ defmodule Clawswap.DeckTest do
 
     deck =
       start(fn method, url, body ->
-        send(me, {:request, method, url, body}) && {:ok, 200, if(String.starts_with?(url, "http://shop"), do: other, else: @state)}
+        send(me, {:request, method, url, body})
+        {:ok, 200, if(String.starts_with?(url, "http://shop"), do: other, else: @state)}
       end)
 
     appear(deck, "a", %{}, 0, 0)
@@ -185,7 +197,12 @@ defmodule Clawswap.DeckTest do
   test "keys pinned to a project use its paths; the others, and the project key, follow the selected one" do
     shop = Map.merge(@state, %{"project" => "shop"})
     me = self()
-    deck = start(fn method, url, body -> send(me, {:request, method, url, body}) && {:ok, 200, shop} end)
+
+    deck =
+      start(fn method, url, body ->
+        send(me, {:request, method, url, body})
+        {:ok, 200, shop}
+      end)
 
     appear(deck, "follow", %{}, 0, 0)
     appear(deck, "pinned", %{"project" => "blog"}, 0, 1)
@@ -235,7 +252,13 @@ defmodule Clawswap.DeckTest do
 
     me = self()
     done = Map.put(up, "switch", %{"target" => "claude-main", "pull" => true, "phase" => "done", "notes" => ["Already up to date"]})
-    deck = start(fn method, url, body -> send(me, {:request, method, url, body}) && {:ok, 200, done} end)
+
+    deck =
+      start(fn method, url, body ->
+        send(me, {:request, method, url, body})
+        {:ok, 200, done}
+      end)
+
     # A pull key doesn't take a branch from the list, so the branch key next to it still shows the first one.
     appear(deck, "p", %{}, 0, 0, "dev.clawswap.pull")
     appear(deck, "b", %{}, 0, 1)
@@ -288,7 +311,13 @@ defmodule Clawswap.DeckTest do
     assert Deck.walk_look(Map.put(state, "walk", %{"name" => "login", "phase" => "passed"})).status == "Ran to the end"
 
     me = self()
-    deck = start(fn method, url, body -> send(me, {:request, method, url, body}) && {:ok, 200, state} end)
+
+    deck =
+      start(fn method, url, body ->
+        send(me, {:request, method, url, body})
+        {:ok, 200, state}
+      end)
+
     # A walkthrough key takes no branch from the list either.
     appear(deck, "w", %{}, 0, 0, "dev.clawswap.walk")
     appear(deck, "b", %{}, 0, 1)

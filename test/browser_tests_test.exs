@@ -8,8 +8,10 @@ defmodule Clawswap.BrowserTestsTest do
   setup do
     root = Path.join(System.tmp_dir!(), "clawswap-bt-#{System.unique_integer([:positive])}")
 
-    for f <- ["browser_tests/a_test.exs", "browser_tests/chat/b_test.exs", "browser_tests/test_helper.exs"],
-        do: File.mkdir_p!(Path.dirname(Path.join(root, f))) && File.write!(Path.join(root, f), "")
+    for f <- ["browser_tests/a_test.exs", "browser_tests/chat/b_test.exs", "browser_tests/test_helper.exs"] do
+      File.mkdir_p!(Path.dirname(Path.join(root, f)))
+      File.write!(Path.join(root, f), "")
+    end
 
     on_exit(fn -> File.rm_rf!(root) end)
     config = [port: 27390, servers: [web: [command: "mix phx.server", port: 4000], api: [command: "api", port: 4001]]]

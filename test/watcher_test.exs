@@ -35,7 +35,10 @@ defmodule Clawswap.WatcherTest do
              name: nil,
              project: project,
              servers: servers,
-             run_step: fn step -> send(me, {:call, step.name}) && :ok end,
+             run_step: fn step ->
+               send(me, {:call, step.name})
+               :ok
+             end,
              exit: &send(me, {:exit, &1}),
              quiet: true,
              head_ms: nil
@@ -81,7 +84,16 @@ defmodule Clawswap.WatcherTest do
 
   test "a failed step leaves it and the steps after it owed for next time", %{project: project, start: start} do
     me = self()
-    fail = fn step -> if step.name == "schema", do: {:error, "boom"}, else: send(me, {:call, step.name}) && :ok end
+
+    fail = fn
+      %{name: "schema"} ->
+        {:error, "boom"}
+
+      step ->
+        send(me, {:call, step.name})
+        :ok
+    end
+
     w = start.(run_step: fail)
     Watcher.refresh(w)
 
@@ -127,7 +139,10 @@ defmodule Clawswap.WatcherTest do
       %{
         stop: fn _, _ -> :ok end,
         start: fn name -> send(me, {:call, "start #{name}"}) end,
-        wait_for_port: fn port, _ms -> send(me, {:call, "wait #{port}"}) && answer end
+        wait_for_port: fn port, _ms ->
+          send(me, {:call, "wait #{port}"})
+          answer
+        end
       }
     end
 
@@ -330,7 +345,15 @@ defmodule Clawswap.WatcherTest do
     TestRepo.git(work, ["checkout", "-q", "claude-main"])
 
     me = self()
-    w = start.(open_url: &(send(me, {:opened, &1}) && :ok))
+
+    w =
+      start.(
+        open_url: fn url ->
+          send(me, {:opened, url})
+          :ok
+        end
+      )
+
     Watcher.refresh(w)
     assert Watcher.open_claude(w, "claude/by-claude") == {:ok, "https://claude.ai/code/session_42"}
     assert_received {:opened, "https://claude.ai/code/session_42"}
