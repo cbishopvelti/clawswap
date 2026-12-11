@@ -86,7 +86,7 @@ defmodule Clawswap.WebSocket do
     mask_size = if masked == 1, do: 4, else: 0
 
     if len != nil and byte_size(rest) >= mask_size + len do
-      <<mask::binary-size(mask_size), payload::binary-size(len), rest::binary>> = rest
+      <<mask::binary-size(^mask_size), payload::binary-size(^len), rest::binary>> = rest
       payload = if masked == 1, do: apply_mask(payload, mask), else: payload
       {frames, partial} = add(frames, partial, opcode(code), payload, fin == 1)
       decode(rest, frames, partial)

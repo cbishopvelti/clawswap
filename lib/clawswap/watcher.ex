@@ -69,8 +69,12 @@ defmodule Clawswap.Watcher do
     opener = if match?({:unix, :darwin}, :os.type()), do: "open", else: "xdg-open"
 
     case System.find_executable(opener) do
-      nil -> {:error, "#{opener} isn't installed"}
-      path -> Task.start(fn -> System.cmd(path, [url], stderr_to_stdout: true) end) && :ok
+      nil ->
+        {:error, "#{opener} isn't installed"}
+
+      path ->
+        {:ok, _} = Task.start(fn -> System.cmd(path, [url], stderr_to_stdout: true) end)
+        :ok
     end
   end
 

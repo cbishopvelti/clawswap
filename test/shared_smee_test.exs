@@ -12,10 +12,19 @@ defmodule Clawswap.SharedSmeeTest do
       defaults = [
         name: nil,
         file: Path.join(dir, "smee.json"),
-        new_channel: fn -> send(test, :new_channel) && {:ok, "https://smee.io/shared"} end,
-        ensure_hook: fn repo, channel -> send(test, {:ensure_hook, repo, channel}) && {:ok, :created} end,
+        new_channel: fn ->
+          send(test, :new_channel)
+          {:ok, "https://smee.io/shared"}
+        end,
+        ensure_hook: fn repo, channel ->
+          send(test, {:ensure_hook, repo, channel})
+          {:ok, :created}
+        end,
         # No smee.io: the test plays the listener's part, sending the hub what it would.
-        listen: fn opts -> send(test, {:listening, opts[:url]}) && {:ok, spawn(fn -> Process.sleep(:infinity) end)} end
+        listen: fn opts ->
+          send(test, {:listening, opts[:url]})
+          {:ok, spawn(fn -> Process.sleep(:infinity) end)}
+        end
       ]
 
       start_supervised!({SharedSmee, Keyword.merge(defaults, opts)})
@@ -48,7 +57,9 @@ defmodule Clawswap.SharedSmeeTest do
 
   defp forward(test, name) do
     receive do
-      message -> send(test, {:got, name, message}) && forward(test, name)
+      message ->
+        send(test, {:got, name, message})
+        forward(test, name)
     end
   end
 
@@ -96,7 +107,14 @@ defmodule Clawswap.SharedSmeeTest do
 
   test "says why a repo has no webhook, and tries again when it comes in again", %{start: start} do
     test = self()
-    hub = start.(ensure_hook: fn repo, _ -> send(test, {:ensure_hook, repo}) && {:error, "GitHub answered 404"} end)
+
+    hub =
+      start.(
+        ensure_hook: fn repo, _ ->
+          send(test, {:ensure_hook, repo})
+          {:error, "GitHub answered 404"}
+        end
+      )
 
     {_, _} = subscriber(hub, :app, "me/app")
     assert_receive {:ensure_hook, "me/app"}, 1000
@@ -179,7 +197,15 @@ defmodule Clawswap.SharedSmeeTest do
 
   test "waits for the channel when smee.io can't make one", %{start: start} do
     test = self()
-    hub = start.(new_channel: fn -> send(test, :new_channel) && {:error, "smee.io: timeout"} end)
+
+    hub =
+      start.(
+        new_channel: fn ->
+          send(test, :new_channel)
+          {:error, "smee.io: timeout"}
+        end
+      )
+
     assert_receive :new_channel, 1000
     until(fn -> :sys.get_state(hub).channel_error != nil end)
     assert {_, %{webhook: "connecting", error: "smee.io: timeout"}} = subscriber(hub, :app, "me/app")
