@@ -557,10 +557,33 @@ defmodule Clawswap.Watcher do
         refuse(state, run, status, message)
 
       view.upstream.behind == 0 ->
-        reply_ok(changed(put_in(state.view.switch, Map.merge(run, %{phase: "done", step: nil, error: nil, notes: ["Already up to date"], at: now()}))))
+        case catch_up_base(state.project) do
+          nil ->
+            reply_ok(changed(put_in(state.view.switch, Map.merge(run, %{phase: "done", step: nil, error: nil, notes: ["Already up to date"], at: now()}))))
+
+          base ->
+            log("#{run.target} is up to date, but the steps haven't run for it: catching up")
+            start_run(state, Map.put(run, :outside, true), base)
+        end
 
       true ->
         start_run(state, run)
+    end
+  end
+
+  # Where to catch up from when a pull finds nothing new but the steps last ran for another commit than the
+  # checkout's (it moved while no watcher of this version was looking: the daemon was down or older, or
+  # commits were made here), or some are owed. nil when there's nothing to catch up with.
+  defp catch_up_base(project) do
+    root = project.root
+    head = Git.head_or_nil(root)
+    updated = Config.read_local(project)["updated"]
+
+    cond do
+      head == nil or updated == nil -> nil
+      updated != head and match?({:ok, [_ | _]}, Git.changed(root, updated, head)) -> updated
+      Config.owed(project) != [] -> head
+      true -> nil
     end
   end
 

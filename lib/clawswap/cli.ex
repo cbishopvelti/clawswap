@@ -13,7 +13,7 @@ defmodule Clawswap.CLI do
     {"down", "", 0, 0, "End this project's session (its servers with it) and take it out of the daemon"},
     {"status", "", 0, 0, "The branches the keys show, and the last switch"},
     {"switch", "<branch>", 1, 1, "Switch branch (its name, part of it, or its PR number), restarting the servers"},
-    {"pull", "", 0, 0, "Pull the current branch the same way (nothing happens if it's up to date)"},
+    {"pull", "", 0, 0, "Pull the current branch the same way (if it's up to date, it only runs steps that haven't run for it)"},
     {"update", "[rev]", 0, 1, "Run the steps for what changed since they last ran (or since rev), or --all"},
     {"smee", "[url]", 0, 1, "Add this repo's GitHub webhook for the shared smee.io channel (up does it); a url or --new: a channel of its own"},
     {"walk", "[name...]", 0, :any, "Run walkthroughs in Chrome (default: the ones this branch added); --headless"},
