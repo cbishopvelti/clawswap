@@ -316,5 +316,19 @@ defmodule Clawswap.ProjectsTest do
       assert {403, _} = api(:post, "/daemon/projects", %{cwd: shop.work, env: env}, [{"origin", "http://127.0.0.1:27390"}])
       assert {403, _} = api(:get, "/p/shop/state", nil, host: "evil.example")
     end
+
+    # A browser on this machine that opened the server at the machine's network address, not localhost.
+    test "a server's page at this machine's own network address is the server's too", %{repos: [shop, _], env: env} do
+      {:ok, _} = Projects.register(shop.work, env)
+      {:ok, ifs} = :inet.getifaddrs()
+      own = for {_, opts} <- ifs, {:addr, {a, _, _, _} = ip} <- opts, a != 127, do: ip |> :inet.ntoa() |> to_string()
+
+      for address <- own do
+        assert {200, _} = api(:get, "/p/shop/state", nil, [{"origin", "http://#{address}:4000"}])
+        assert {403, _} = api(:get, "/p/shop/state", nil, [{"origin", "http://#{address}:5000"}])
+      end
+
+      assert {403, _} = api(:get, "/p/shop/state", nil, [{"origin", "http://203.0.113.9:4000"}])
+    end
   end
 end

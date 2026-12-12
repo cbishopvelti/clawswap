@@ -80,12 +80,15 @@ defmodule ClawswapWeb.Api do
     origin = conn |> get_req_header("origin") |> List.first()
     own = ["http://localhost:#{port}", "http://127.0.0.1:#{port}"]
     origins = if is_map(project), do: MapSet.union(project.origins, MapSet.new(own)), else: MapSet.new(own)
-    allowed = origin && (MapSet.member?(origins, origin) || moved_server_origin?(project, origin)) && origin
+
+    allowed =
+      origin && (MapSet.member?(origins, origin) || moved_server_origin?(project, origin) || own_address_origin?(project, origin)) &&
+        origin
 
     conn = if allowed, do: conn |> put_resp_header("access-control-allow-origin", allowed) |> put_resp_header("vary", "Origin"), else: conn
 
     cond do
-      conn.host not in ["localhost", "127.0.0.1"] || (origin && !allowed) || (origin && route == {:daemon, "/daemon/projects"}) ->
+      not ClawswapWeb.ThisMachine.own_host?(conn.host) || (origin && !allowed) || (origin && route == {:daemon, "/daemon/projects"}) ->
         json(conn, 403, %{error: "Forbidden"})
 
       conn.method == "OPTIONS" ->
@@ -115,6 +118,25 @@ defmodule ClawswapWeb.Api do
   end
 
   defp moved_server_origin?(_, _), do: false
+
+  # A page from one of the project's servers opened at this machine's own network address
+  # (http://192.168.1.20:4000, in a browser on this machine), not localhost: the same server, so the
+  # same as its localhost origin. Only this machine's own addresses, and only the servers' ports.
+  defp own_address_origin?(project, origin) when is_map(project) do
+    case URI.parse(origin) do
+      %URI{scheme: "http", host: host, port: port} when is_binary(host) ->
+        server_ports =
+          for name <- project.server_names, port = project.servers[name][:port], port, do: [port, Clawswap.Ports.server_port(project, name)]
+
+        port in [Clawswap.Application.port() | List.flatten(server_ports)] and host != "localhost" and
+          ClawswapWeb.ThisMachine.own_host?(host)
+
+      _ ->
+        false
+    end
+  end
+
+  defp own_address_origin?(_, _), do: false
 
   defp dispatch(conn, {:daemon, "/daemon"}, _), do: json(conn, 200, %{clawswap: "daemon", port: Clawswap.Application.port(), pid: System.pid()})
   defp dispatch(conn, {:daemon, "/projects"}, _), do: json(conn, 200, %{projects: Projects.list(), selected: Projects.selected(), focused: Projects.focused()})
