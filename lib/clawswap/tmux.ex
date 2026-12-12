@@ -140,7 +140,8 @@ defmodule Clawswap.Tmux do
 
   @doc """
   `%{stop: fn name, note -> ... end, start: fn name -> ... end}` for the watcher: respawns a server's pane
-  in place, with a note while the switch runs, then with the server again.
+  in place, with a note while the switch runs, then with the server again. A server with no pane in the
+  session (one the config gained after `up`) gets a new one.
   """
   def servers(project, log \\ &IO.puts/1) do
     # The tmux server the project was registered from (the daemon may have been started from another).
@@ -161,10 +162,18 @@ defmodule Clawswap.Tmux do
         (match && Enum.find(panes, &Regex.match?(match, Enum.at(&1, 2, ""))))
     end
 
-    # Kills what runs in the pane and starts `command` there.
+    # Kills what runs in the pane and starts `command` there. A server the session has no pane for (added to
+    # the config after the session started) gets a new pane, named as `up` names them.
     respawn = fn name, command, cwd ->
-      [id | _] = find_pane.(name) || raise RuntimeError, ~s(No "#{name}" pane in tmux session #{project.session})
-      tmux.(["respawn-pane", "-k", "-t", id, "-c", cwd, "--" | command])
+      case find_pane.(name) do
+        nil ->
+          log.(~s(No "#{name}" pane in tmux session #{project.session}; opening one))
+          id = tmux.(["split-window", "-d", "-t", target(project) <> ":", "-c", cwd, "-P", "-F", "\#{pane_id}", "--" | command]) |> String.trim()
+          tmux.(["set-option", "-p", "-t", id, "@clawswap", name])
+
+        [id | _] ->
+          tmux.(["respawn-pane", "-k", "-t", id, "-c", cwd, "--" | command])
+      end
     end
 
     %{

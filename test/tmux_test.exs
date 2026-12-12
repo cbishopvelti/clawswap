@@ -67,6 +67,27 @@ defmodule Clawswap.TmuxTest do
     end
   end
 
+  test "opens a pane for a server the session has none for (added to the config after up)" do
+    if System.find_executable("tmux") do
+      session = "clawswap-test-#{System.unique_integer([:positive])}"
+      {_, 0} = System.cmd("tmux", ["new-session", "-d", "-s", session, "sleep 60"])
+
+      try do
+        project = Config.normalise([session: session, servers: [loader: [command: "sleep 61"]]], root: System.tmp_dir!())
+        servers = Tmux.servers(project, fn _ -> :ok end)
+        panes = fn -> System.cmd("tmux", ["list-panes", "-t", "=" <> session, "-F", "\#{@clawswap}"]) |> elem(0) |> String.split() end
+
+        assert servers.stop.("loader", "Switching") == :ok
+        assert panes.() == ["loader"]
+        # Found by its name next time: no second pane.
+        assert servers.start.("loader") == :ok
+        assert panes.() == ["loader"]
+      after
+        Tmux.kill_session(session)
+      end
+    end
+  end
+
   test "takes the multiplexer from a YAML config" do
     %{dir: dir, work: work} = TestRepo.setup()
 
