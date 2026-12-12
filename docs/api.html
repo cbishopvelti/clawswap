@@ -131,10 +131,13 @@ data: {"project":"bmx","root":"/home/you/bmx","at":1794440000000}</code></pre>
 
 <h2 id="security">Who can call it</h2>
 <ul>
-  <li>It answers this machine only: the <code>Host</code> header must be <code>localhost</code> or <code>127.0.0.1</code>,
+  <li>It answers this machine only. It listens on every IPv4 address, so that an app's page opened at this
+    machine's network address (<code>http://192.168.1.20:4000</code>) can reach it there: Chrome won't let a plain-http
+    page at a network address call <code>localhost</code>. A connection from any other machine gets a 403, and the
+    <code>Host</code> header must be <code>localhost</code>, <code>127.0.0.1</code> or one of this machine's addresses,
     which also stops DNS rebinding. The same goes for the pages, including the config editor.</li>
   <li>Browsers only from allowed origins, for a project's paths: the daemon's own, that project's servers'
-    <code>localhost</code> and <code>127.0.0.1</code> ports, and its config's <code>origins</code>. One project's app
+    ports at <code>localhost</code>, <code>127.0.0.1</code> or this machine's own addresses, and its config's <code>origins</code>. One project's app
     can't call another project's paths. A page elsewhere can't make the browser send a
     JSON POST here without a CORS preflight, which only those origins pass.</li>
   <li>Webhook deliveries are only a hint to look again; the watcher never acts on their contents.</li>
