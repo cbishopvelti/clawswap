@@ -810,12 +810,15 @@ defmodule Clawswap.CLI do
 
   # Compiles clawswap afresh, with the Elixir this runs on (clawswap's own, not your project's that
   # Clawswap.HostEnv put back on the PATH), and with Hologram's page bundle cleared, since it can otherwise
-  # serve the old one.
+  # serve the old one. Its record of what it last compiled goes too, so the restarted daemon (the first
+  # VM with HOLOGRAM_START=1, which a plain mix compile isn't) compiles every page again rather than
+  # trusting that record: on 11 Dec one left a daemon with no pages at all, every page "Not found".
   defp compile_clawswap do
     tool = Path.expand("../..", __DIR__)
     build = Mix.Project.build_path()
     File.rm_rf!(Path.join(build, "lib/clawswap/priv/static/hologram"))
     File.rm_rf!(Path.join(build, "lib/hologram/priv/tmp"))
+    File.rm(Path.join(build, "lib/hologram/priv/" <> Hologram.Reflection.compile_inputs_dump_file_name()))
     {_, status} = System.cmd("mix", ["compile", "--force"], cd: tool, env: own_env(), into: IO.stream(), stderr_to_stdout: true)
     status == 0
   end
