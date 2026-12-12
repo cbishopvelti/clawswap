@@ -145,7 +145,9 @@ defmodule Clawswap.Tmux do
   def servers(project, log \\ &IO.puts/1) do
     # The tmux server the project was registered from (the daemon may have been started from another).
     socket = [{"TMUX", (project[:host_env] || %{})["TMUX"]}]
-    tmux = fn args -> Run.capture!("tmux", Enum.map(args, &arg/1), env: socket) end
+    # -u: without a UTF-8 locale (a daemon started with no LANG) tmux prints the tabs in list-panes' format
+    # as _, and no pane would be found.
+    tmux = fn args -> Run.capture!("tmux", ["-u" | Enum.map(args, &arg/1)], env: socket) end
 
     find_pane = fn name ->
       panes =
