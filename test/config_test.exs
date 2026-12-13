@@ -231,4 +231,17 @@ defmodule Clawswap.ConfigTest do
   defp regex_sources(list) when is_list(list), do: Enum.map(list, &regex_sources/1)
   defp regex_sources({k, v}), do: {k, regex_sources(v)}
   defp regex_sources(other), do: other
+
+  test "a project's OpenDeck plugins: kept absolute, and a last step reinstalls them when they change" do
+    p = Config.normalise([steps: [[label: "deps", when: "mix.lock", run: "mix deps.get"]], opendeck_plugins: ["streamdeck/dev.app.sdPlugin/"]], root: "/r")
+    assert p.opendeck_plugins == ["/r/streamdeck/dev.app.sdPlugin"]
+    assert [%{name: _}, %{name: "opendeck", cmd: cmd, args: ["opendeck"]}] = p.steps
+    assert cmd == Clawswap.Multiplexer.cli()
+
+    assert [%{name: "opendeck"}] = Plan.steps(p.steps, ["streamdeck/dev.app.sdPlugin/bin/deck.ex"])
+    assert Plan.steps(p.steps, ["streamdeck/README.md"]) == []
+
+    none = Config.normalise([steps: []], root: "/r")
+    assert none.opendeck_plugins == [] and none.steps == []
+  end
 end

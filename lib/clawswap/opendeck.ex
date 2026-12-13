@@ -1,7 +1,8 @@
 defmodule Clawswap.OpenDeck do
   @moduledoc """
-  OpenDeck on this machine, for `clawswap reload`: where its plugins folder is, copying clawswap's plugin
-  into it, and quitting and starting OpenDeck (it only starts plugins when it launches).
+  OpenDeck on this machine, for `clawswap reload` and `clawswap opendeck`: where its plugins folder is,
+  copying clawswap's plugin into it (and a project's own, its config's `opendeck_plugins`), and quitting
+  and starting OpenDeck (it only starts plugins when it launches).
 
   OpenDeck is either the Flatpak (`me.amankhanna.opendeck`, found by its folder under `~/.var/app`) or an
   `opendeck` on the PATH (the .deb, .rpm or AppImage). Two variables override what's found:
@@ -55,12 +56,18 @@ defmodule Clawswap.OpenDeck do
     end
   end
 
-  @doc "Copies the plugin into the plugins folder, replacing the one there. Returns where it went."
-  def install(dir \\ plugins_dir()) do
-    target = Path.join(dir, @plugin)
+  @doc "Copies clawswap's plugin into the plugins folder, replacing the one there. Returns where it went."
+  def install(dir \\ plugins_dir()), do: install_plugin(source(), dir)
+
+  @doc """
+  Copies a plugin's folder (`source`, an `<id>.sdPlugin`, whose name OpenDeck takes as the plugin's id)
+  into the plugins folder, replacing the one there. Returns where it went.
+  """
+  def install_plugin(source, dir \\ plugins_dir()) do
+    target = Path.join(dir, Path.basename(source))
     File.mkdir_p!(dir)
     File.rm_rf!(target)
-    File.cp_r!(source(), target)
+    File.cp_r!(source, target)
     target
   end
 

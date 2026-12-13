@@ -24,6 +24,7 @@ defmodule Clawswap.CLI do
     {"daemon", "[stop]", 0, 1,
      "The daemon that runs every project's watcher, page and API (clawswap up starts it); stop stops it (--all: every project's session too)"},
     {"reload", "", 0, 0, "After changing clawswap: reinstall the OpenDeck plugin, restart OpenDeck, recompile, restart the daemon"},
+    {"opendeck", "", 0, 0, "Reinstall the OpenDeck plugins (clawswap's and this project's opendeck_plugins) and restart OpenDeck"},
     {"self-update", "", 0, 0, "Update clawswap itself: git pull its own checkout, then reload (--no-reload: just pull)"},
     {"self-pull", "", 0, 0, "Just git pull clawswap's own checkout (self-update --no-reload): clawswap reload starts using it"},
     {"pull-self", "", 0, 0, "The same as self-pull"},
@@ -34,7 +35,7 @@ defmodule Clawswap.CLI do
   # Help groups the commands so the everyday ones come first. Setup is what you run once (or after
   # changing clawswap); internal is what the session runs for you. A command named in neither is everyday,
   # so a new row in @commands shows up there without touching this.
-  @setup ~w(doctor init completion layout reload self-update self-pull pull-self)
+  @setup ~w(doctor init completion layout reload opendeck self-update self-pull pull-self)
   @internal ~w(watch daemon)
 
   for name <- @setup ++ @internal, !List.keymember?(@commands, name, 0) do
@@ -208,6 +209,7 @@ defmodule Clawswap.CLI do
   defp dispatch("test", paths, opts), do: browser_tests(paths, opts)
   defp dispatch("layout", [], _), do: layout()
   defp dispatch("reload", [], _), do: reload()
+  defp dispatch("opendeck", [], _), do: reload_opendeck(project!().opendeck_plugins)
 
   defp dispatch("self-update", [], opts), do: self_update(Keyword.get(opts, :reload, true))
   defp dispatch(command, [], _) when command in ~w(self-pull pull-self), do: self_update(false)
@@ -729,7 +731,7 @@ defmodule Clawswap.CLI do
   # clawswap panes, which start a lost daemon again within a second or two, find clawswap compiled already.
   defp reload do
     port = daemon_port()
-    reload_opendeck()
+    reload_opendeck(project_opendeck_plugins())
 
     IO.puts("Compiling clawswap")
     unless compile_clawswap(), do: fail("clawswap didn't compile; the daemon is left running as it was")
@@ -793,18 +795,35 @@ defmodule Clawswap.CLI do
     end
   end
 
-  defp reload_opendeck do
+  # Quits OpenDeck, copies clawswap's plugin and `plugins` (a project's own) into its plugins folder, and
+  # starts it again.
+  defp reload_opendeck(plugins) do
     if Clawswap.OpenDeck.start_command() == nil and not Clawswap.OpenDeck.running?() do
-      IO.puts("No OpenDeck here (set CLAWSWAP_OPENDECK_CMD to the command that starts it); leaving its plugin alone")
+      IO.puts("No OpenDeck here (set CLAWSWAP_OPENDECK_CMD to the command that starts it); leaving its plugins alone")
     else
       if Clawswap.OpenDeck.stop() == :ok, do: IO.puts("Quit OpenDeck")
       IO.puts("Copied the OpenDeck plugin to #{Clawswap.OpenDeck.install()}")
+
+      for plugin <- plugins do
+        if File.dir?(plugin),
+          do: IO.puts("Copied the OpenDeck plugin to #{Clawswap.OpenDeck.install_plugin(plugin)}"),
+          else: IO.puts("No OpenDeck plugin at #{plugin} (opendeck_plugins in the config); skipped it")
+      end
+
       log = Path.join(Path.dirname(daemon_log(0)), "opendeck.log")
 
       case Clawswap.OpenDeck.start(log) do
         {:ok, command} -> IO.puts("Started OpenDeck (#{command}; its output: #{log})")
         :none -> IO.puts("Start OpenDeck again yourself: clawswap doesn't know how here (set CLAWSWAP_OPENDECK_CMD)")
       end
+    end
+  end
+
+  # The OpenDeck plugins of the project reload runs in, if it runs in one.
+  defp project_opendeck_plugins do
+    case Config.load(repo_dir()) do
+      {:ok, project} -> project.opendeck_plugins
+      {:error, _} -> []
     end
   end
 
