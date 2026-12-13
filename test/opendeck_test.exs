@@ -28,4 +28,19 @@ defmodule Clawswap.OpenDeckTest do
     assert File.exists?(Path.join(target, "manifest.json"))
     assert Bitwise.band(File.stat!(Path.join(target, "bin/plugin")).mode, 0o100) != 0
   end
+
+  test "copies a project's own plugin by its folder's name, replacing the one there" do
+    dir = Path.join(System.tmp_dir!(), "clawswap-opendeck-#{System.unique_integer([:positive])}")
+    on_exit(fn -> File.rm_rf!(dir) end)
+    source = Path.join(dir, "repo/streamdeck/dev.app.sdPlugin")
+    File.mkdir_p!(Path.join(source, "bin"))
+    File.write!(Path.join(source, "manifest.json"), "{}")
+    plugins = Path.join(dir, "plugins")
+    File.mkdir_p!(Path.join(plugins, "dev.app.sdPlugin"))
+    File.write!(Path.join(plugins, "dev.app.sdPlugin/old.txt"), "old")
+
+    assert OpenDeck.install_plugin(source, plugins) == Path.join(plugins, "dev.app.sdPlugin")
+    assert File.exists?(Path.join(plugins, "dev.app.sdPlugin/manifest.json"))
+    refute File.exists?(Path.join(plugins, "dev.app.sdPlugin/old.txt"))
+  end
 end

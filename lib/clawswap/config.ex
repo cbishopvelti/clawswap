@@ -40,6 +40,9 @@ defmodule Clawswap.Config do
       raise ArgumentError, "Pane name #{name} is taken"
     end
 
+    # Relative to the repo root, without a trailing slash.
+    opendeck = for p <- List.wrap(config[:opendeck_plugins]), do: p |> to_string() |> String.trim_trailing("/")
+
     name = config[:name] || Path.basename(root)
     # The environment the project was registered from (the shell `clawswap up` ran in): what the steps it
     # runs see, and where CLAWSWAP_* settings are read from. This VM's own, outside the daemon.
@@ -70,7 +73,12 @@ defmodule Clawswap.Config do
       layout: config[:layout],
       multiplexer: env.("CLAWSWAP_MULTIPLEXER") || config[:multiplexer],
       prepare: (config[:prepare] || []) |> Enum.with_index() |> Enum.map(fn {s, i} -> Plan.normalise_step(s, i) end),
-      steps: (config[:steps] || []) |> Enum.with_index() |> Enum.map(fn {s, i} -> Plan.normalise_step(s, i) end),
+      steps:
+        ((config[:steps] || []) |> Enum.with_index() |> Enum.map(fn {s, i} -> Plan.normalise_step(s, i) end)) ++
+          opendeck_steps(opendeck),
+      # The project's own OpenDeck plugins (folders of <id>.sdPlugin), absolute: `clawswap opendeck` and
+      # `clawswap reload` copy them into OpenDeck's plugins folder beside clawswap's.
+      opendeck_plugins: Enum.map(opendeck, &Path.expand(&1, root)),
       notes: for(n <- config[:notes] || [], do: %{message: Map.new(n).message, test: Plan.matcher(Map.new(n)[:when])}),
       # The override configs layered over `file` (`clawswap up <name>`), from the root, in order.
       overrides: overrides,
@@ -85,6 +93,22 @@ defmodule Clawswap.Config do
       browser_tests: config[:browser_tests] || "browser_tests",
       short_name: config[:short_name] || (&String.replace_prefix(&1, "claude/", ""))
     }
+  end
+
+  # A project with OpenDeck plugins of its own gets a last step: when a switch (or pull, or up) changed
+  # one of them, `clawswap opendeck` copies them in again and restarts OpenDeck, which only starts plugins
+  # when it launches.
+  defp opendeck_steps([]), do: []
+
+  defp opendeck_steps(plugins) do
+    [
+      Plan.normalise_step(
+        name: "opendeck",
+        label: "Reinstalling the OpenDeck plugin#{if length(plugins) > 1, do: "s"} and restarting OpenDeck",
+        when: Enum.map(plugins, &(&1 <> "/")),
+        run: [Clawswap.Multiplexer.cli(), "opendeck"]
+      )
+    ]
   end
 
   @doc "A project's id in the daemon's URLs: its session's name, lower case, with only letters, digits, - and _."

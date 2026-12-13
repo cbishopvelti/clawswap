@@ -56,6 +56,15 @@ OpenDeck, then recompiles clawswap and restarts the daemon. It finds the Flatpak
 <code>opendeck</code> on your <code>PATH</code>; set <code>CLAWSWAP_OPENDECK_CMD</code> to the command that starts OpenDeck
 otherwise (an AppImage's path, say), and <code>CLAWSWAP_OPENDECK_PLUGINS</code> to its plugins folder if it's somewhere
 else. Without an OpenDeck it just recompiles and restarts the daemon.</p>
+<h3 id="project-plugins">Your project's own plugins: <code>opendeck_plugins</code></h3>
+<p>A project with an OpenDeck plugin of its own lists it in its config, and clawswap keeps it installed:</p>
+<pre><code>opendeck_plugins: ["streamdeck/dev.myapp.sdPlugin"]</code></pre>
+<ul>
+  <li><code>clawswap opendeck</code>, run in the project, quits OpenDeck, copies clawswap's plugin and the project's in,
+    and starts OpenDeck again. <code>clawswap reload</code> copies the project's too when it's run in one.</li>
+  <li>A switch, pull or <code>up</code> that changed files in one of them does the same as a last step
+    ("Reinstalling the OpenDeck plugin and restarting OpenDeck"), so the keys run the branch's plugin.</li>
+</ul>
 <p>The keys need the daemon running with your project in it, which <code>clawswap up</code> sees to. With more than one
 project in it, see <a href="#projects">Several projects</a> for which one a key serves.</p>
 
