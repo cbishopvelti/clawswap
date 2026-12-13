@@ -152,7 +152,8 @@ defmodule Clawswap.Zellij do
 
   @doc """
   `%{stop: fn name, note -> ... end, start: fn name -> ... end}` for the watcher: replaces a server's
-  pane in place, with a note while the switch runs, then with the server again.
+  pane in place, with a note while the switch runs, then with the server again. A server with no pane
+  in the session (one the config gained after `up`) gets a new one.
   """
   def servers(project, log \\ &IO.puts/1) do
     sockets = socket_env(project)
@@ -167,10 +168,17 @@ defmodule Clawswap.Zellij do
         (match && Enum.find(panes, &Regex.match?(match, "#{&1["terminal_command"]} #{&1["pane_command"]}")))
     end
 
-    # Replaces a pane with one running `command`, closing the old pane (which ends what ran in it).
+    # Replaces a pane with one running `command`, closing the old pane (which ends what ran in it). A server
+    # the session has no pane for (added to the config after the session started) gets a new pane.
     replace = fn name, command, cwd ->
-      pane = find_pane.(name) || raise RuntimeError, ~s(No "#{name}" pane in zellij session #{project.session})
-      action.(["new-pane", "--in-place", "--pane-id", "terminal_#{pane["id"]}", "--close-replaced-pane", "--name", name, "--cwd", cwd, "--" | command])
+      case find_pane.(name) do
+        nil ->
+          log.(~s(No "#{name}" pane in zellij session #{project.session}; opening one))
+          action.(["new-pane", "--name", name, "--cwd", cwd, "--" | command])
+
+        pane ->
+          action.(["new-pane", "--in-place", "--pane-id", "terminal_#{pane["id"]}", "--close-replaced-pane", "--name", name, "--cwd", cwd, "--" | command])
+      end
     end
 
     %{
