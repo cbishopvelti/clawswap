@@ -131,14 +131,18 @@ data: {"project":"bmx","root":"/home/you/bmx","at":1794440000000}</code></pre>
 
 <h2 id="security">Who can call it</h2>
 <ul>
-  <li>It answers this machine only. It listens on every IPv4 address, so that an app's page opened at this
-    machine's network address (<code>http://192.168.1.20:4000</code>) can reach it there: Chrome won't let a plain-http
-    page at a network address call <code>localhost</code>. A connection from any other machine gets a 403, and the
-    <code>Host</code> header must be <code>localhost</code>, <code>127.0.0.1</code> or one of this machine's addresses,
-    which also stops DNS rebinding. The same goes for the pages, including the config editor.</li>
+  <li>It answers this machine, and the devices on its network you've <a href="page.html#devices">signed in</a>. It
+    listens on every IPv4 address, so that an app's page opened at this machine's network address
+    (<code>http://192.168.1.20:4000</code>) can reach it there: Chrome won't let a plain-http page at a network address
+    call <code>localhost</code>. A device on a private network (10/8, 172.16/12, 192.168/16, 169.254/16) that hasn't
+    signed in gets a 401 with <code>"signin": true</code> from the API, and a sign-in form for a page; any other machine
+    gets a 403. The <code>Host</code> header must be <code>localhost</code>, <code>127.0.0.1</code> or one of this
+    machine's addresses, which also stops DNS rebinding. The same goes for the pages, including the config editor.
+    Registering a project (<code>POST /daemon/projects</code>) is for this machine only.</li>
   <li>Browsers only from allowed origins, for a project's paths: the daemon's own, that project's servers'
     ports at <code>localhost</code>, <code>127.0.0.1</code> or this machine's own addresses, and its config's <code>origins</code>. One project's app
-    can't call another project's paths. A page elsewhere can't make the browser send a
+    can't call another project's paths. Those origins may send credentials (<code>credentials: "include"</code>,
+    <code>new EventSource(url, { withCredentials: true })</code>), which is how a signed-in device's cookie gets there. A page elsewhere can't make the browser send a
     JSON POST here without a CORS preflight, which only those origins pass.</li>
   <li>Webhook deliveries are only a hint to look again; the watcher never acts on their contents.</li>
 </ul>

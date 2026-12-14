@@ -100,6 +100,20 @@ something other than the default branch.</p>
 tinted, the status under the name. That's the width it gets in an app's menu (below). It follows your system's
 light or dark theme.</p>
 
+<h2 id="devices">Other devices</h2>
+<p>clawswap switches branches and runs your project's code on this machine, so it only answers browsers here until
+you let another device in. To use the page, or your app's clawswap bar, from a phone or tablet on the same network:
+open your app (or clawswap) at this machine's network address there (<code>http://192.168.1.20:27390</code>), and it
+asks for a code. On this machine, press <strong>Sign in a device</strong> on clawswap's front page
+(<code>http://localhost:27390</code>), and type the six digits it shows into the device. A code works once, for five
+minutes, and five wrong tries spend it. The device keeps a cookie for a year; the front page lists the signed-in
+devices, with Sign out for each. They're kept (as hashes) in <code>~/.local/state/clawswap/devices.json</code>.</p>
+<p>An app's bar that calls the API from the device sends the cookie with <code>credentials: "include"</code> and
+<code>new EventSource(url, { withCredentials: true })</code>. Until the device signs in, the API answers it 401 with
+<code>"signin": true</code>: show a Sign in button that opens the framed page, which is the sign-in form then. Once
+signed in, the frame posts <code>{ clawswap: "signed-in" }</code> to its parent; reload then. Only from an
+<code>http:</code> page: an https one can't call the daemon's plain http at a network address.</p>
+
 <h2 id="embed">Embedding it in your app</h2>
 <p>Your app's dev page can show clawswap two ways: frame the watcher's page, or build its own control on the
 <a href="api.html">API</a>. Use both: the page for switching, and a Pull button of your own beside it. The <a href="https://github.com/cbishopvelti/clawswap/tree/main/examples/react-embed"><code>examples/react-embed</code></a>

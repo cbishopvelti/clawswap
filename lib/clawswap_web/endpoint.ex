@@ -1,13 +1,14 @@
 defmodule ClawswapWeb.Endpoint do
   @moduledoc """
-  The watcher's web side, at the project's port, for browsers on this machine only (`ClawswapWeb.ThisMachine`):
+  The watcher's web side, at the project's port, for browsers on this machine and devices signed in to it (`ClawswapWeb.ThisMachine`):
   the JSON API the Stream Deck keys and your app's pages use, then Hologram's branch page at /.
   """
 
   use Phoenix.Endpoint, otp_app: :clawswap
 
-  plug(ClawswapWeb.ThisMachine)
+  # First, so the sign-in form ThisMachine shows another device can be framed by an app that needs it.
   plug(ClawswapWeb.Embeddable)
+  plug(ClawswapWeb.ThisMachine)
 
   # Before the parsers, which would take the API's JSON bodies.
   plug(ClawswapWeb.Api)
