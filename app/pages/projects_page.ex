@@ -8,6 +8,10 @@ defmodule ClawswapWeb.ProjectsPage do
   ☰ on a project's page comes here, and in an app's iframe there's no browser Back button, so the header
   links back to the project whose page you came from (the focused one, `Clawswap.Projects.focused/0`), and
   Escape goes back there too.
+
+  Below them, other devices: "Sign in a device" shows a code that a phone or tablet on this network types
+  into the form it gets at this machine's address (`Clawswap.Devices`), and each signed-in device has
+  Sign out.
   """
 
   use Hologram.Page
@@ -24,7 +28,7 @@ defmodule ClawswapWeb.ProjectsPage do
 
     component =
       component
-      |> put_state(projects: projects, back: back(projects), message: nil)
+      |> put_state(projects: projects, back: back(projects), message: nil, devices: View.devices())
       |> put_action(:listen)
 
     {component, put_subscription(server, :clawswap_index)}
@@ -65,6 +69,28 @@ defmodule ClawswapWeb.ProjectsPage do
           {/for}
         </ul>
       {/if}
+      <section class="devices">
+        <h2>Other devices</h2>
+        {%if @devices.code}
+          <p class="code-line">Code: <strong class="signin-code">{@devices.code}</strong>
+            <button class="pill" $click={command: :cancel_code}>Cancel</button></p>
+          <p class="about">On the phone or tablet, open your app's page or {%for u <- @devices.urls}<code>{u}</code> {/for}and type it in. It works once, for five minutes.</p>
+        {%else}
+          <p class="about">A phone or tablet on this network needs signing in before clawswap answers it, its bar in your app's pages included.
+            <button class="pill" $click={command: :new_code}>Sign in a device</button></p>
+        {/if}
+        {%if @devices.devices != []}
+          <ul>
+            {%for d <- @devices.devices}
+              <li class="device">
+                <span class="name">{d.name}</span>
+                <span class="on">{d.ip} · since {d.at}</span>
+                <button class="pill" $click={command: :forget_device, params: %{id: d.id}}>Sign out</button>
+              </li>
+            {/for}
+          </ul>
+        {/if}
+      </section>
     </main>
     """
   end
@@ -103,6 +129,22 @@ defmodule ClawswapWeb.ProjectsPage do
   end
 
   def action(:show_message, params, component), do: put_state(component, :message, params.message)
+  def action(:devices_changed, params, component), do: put_state(component, :devices, params.devices)
+
+  def command(:new_code, _params, server) do
+    Clawswap.Devices.new_code()
+    server
+  end
+
+  def command(:cancel_code, _params, server) do
+    Clawswap.Devices.cancel_code()
+    server
+  end
+
+  def command(:forget_device, params, server) do
+    Clawswap.Devices.forget(params.id)
+    server
+  end
 
   def command(:select, params, server) do
     case Clawswap.Projects.select(params.project) do

@@ -30,14 +30,20 @@ defmodule ClawswapWeb.Api do
                                             a page reports, so a tool can follow the project you're looking at
       POST /select  {"project": id}         selects a project ({"next": true}: the one after the selected one)
       GET  /daemon                          {"clawswap": "daemon", "port": ..., "pid": ...}
+      POST /daemon/devices {"token", "user_agent", "ip", "via"}
+                                            for an app on this machine that has signed its user in: the
+                                            device's token back if it's still signed in, else a new one
+                                            ({token, cookie, max_age}), for the app to set as that cookie
+      POST /daemon/devices/forget {"token"} the app's sign-out: forgets that device
       POST /daemon/projects {"cwd", "env"}  registers the project whose config is found from cwd, with the
                                             shell's environment (`clawswap up` and `clawswap watch` do);
                                             with "from_pane": true (watch), 410 for a project taken down
 
-  It answers this machine only, and browsers only from a project's origins (its servers', and any its
+  It answers this machine and the devices signed in to it (`ClawswapWeb.ThisMachine`; one that hasn't
+  gets a 401 with `"signin": true`), and browsers only from a project's origins (its servers', and any its
   config adds), for that project's paths: a page elsewhere can't make the browser send a JSON POST here
-  without a preflight, which only those origins pass. Registering takes no browser at all, as it runs the
-  config's code. The Host check stops DNS rebinding. Other paths go on to the pages.
+  without a preflight, which only those origins pass. Registering takes no browser at all, and only
+  this machine, as it runs the config's code. The Host check stops DNS rebinding. Other paths go on to the pages.
   """
 
   @behaviour Plug
@@ -47,7 +53,9 @@ defmodule ClawswapWeb.Api do
   alias Clawswap.{Project, ProjectLog, Projects, Watcher}
 
   @project_paths ["/state", "/switch", "/pull", "/refresh", "/claude", "/walk", "/smee", "/focus", "/debug/screenshot.png"]
-  @daemon_paths ["/projects", "/select", "/daemon", "/daemon/projects", "/focus/events"]
+  @daemon_paths ["/projects", "/select", "/daemon", "/daemon/projects", "/daemon/devices", "/daemon/devices/forget", "/focus/events"]
+  # For programs on this machine, never a browser: they run a config's code, or let a device in.
+  @machine_only [{:daemon, "/daemon/projects"}, {:daemon, "/daemon/devices"}, {:daemon, "/daemon/devices/forget"}]
   # The log's stream says something this often, so a pane that went away is noticed.
   @log_beat_ms 15_000
 
@@ -61,6 +69,9 @@ defmodule ClawswapWeb.Api do
       route -> serve(conn, route)
     end
   end
+
+  @doc "Whether `path` is one of the API's (not a page's)."
+  def api_path?(path), do: route(path) != nil
 
   # {:project, id or "selected", path} | {:daemon, path} | nil (a page's)
   defp route("/p/" <> rest) do
@@ -85,10 +96,23 @@ defmodule ClawswapWeb.Api do
       origin && (MapSet.member?(origins, origin) || moved_server_origin?(project, origin) || own_address_origin?(project, origin)) &&
         origin
 
-    conn = if allowed, do: conn |> put_resp_header("access-control-allow-origin", allowed) |> put_resp_header("vary", "Origin"), else: conn
+    # With credentials: a page on another device sends its clawswap_device cookie (ClawswapWeb.ThisMachine).
+    conn =
+      if allowed,
+        do:
+          conn
+          |> put_resp_header("access-control-allow-origin", allowed)
+          |> put_resp_header("access-control-allow-credentials", "true")
+          |> put_resp_header("vary", "Origin"),
+        else: conn
+
+    peer = conn.assigns[:clawswap_peer] || :this_machine
 
     cond do
-      not ClawswapWeb.ThisMachine.own_host?(conn.host) || (origin && !allowed) || (origin && route == {:daemon, "/daemon/projects"}) ->
+      not ClawswapWeb.ThisMachine.own_host?(conn.host) || (origin && !allowed) || (origin && route in @machine_only) ->
+        json(conn, 403, %{error: "Forbidden"})
+
+      route in @machine_only and peer != :this_machine ->
         json(conn, 403, %{error: "Forbidden"})
 
       conn.method == "OPTIONS" ->
@@ -97,6 +121,10 @@ defmodule ClawswapWeb.Api do
         |> put_resp_header("access-control-allow-headers", "Content-Type")
         |> send_resp(204, "")
         |> halt()
+
+      # Another device that hasn't signed in: its clawswap bar offers to (ClawswapWeb.ThisMachine's form).
+      peer == :guest ->
+        json(conn, 401, %{error: "Sign this device in first", signin: true})
 
       match?({:project, _, _}, route) and project == nil ->
         {:project, id, _} = route
@@ -176,6 +204,19 @@ defmodule ClawswapWeb.Api do
       _ ->
         json(conn, 400, %{error: ~s(Expected {"cwd": "...", "env": {...}})})
     end
+  end
+
+  # An app on this machine that has signed its user in lets the user's device in too (Clawswap.Devices.vouch/4).
+  defp post(conn, {:daemon, "/daemon/devices"}, body, _) do
+    name = ClawswapWeb.ThisMachine.device_name(string(body["user_agent"]) || "")
+    name = if is_binary(body["via"]) and body["via"] != "", do: "#{name}, via #{body["via"]}", else: name
+    token = Clawswap.Devices.vouch(string(body["token"]), name, string(body["ip"]))
+    json(conn, 200, %{token: token, cookie: Clawswap.Devices.cookie(), max_age: Clawswap.Devices.cookie_max_age()})
+  end
+
+  defp post(conn, {:daemon, "/daemon/devices/forget"}, body, _) do
+    Clawswap.Devices.forget_token(string(body["token"]) || "")
+    json(conn, 200, %{})
   end
 
   defp post(conn, {:daemon, "/select"}, body, _) do

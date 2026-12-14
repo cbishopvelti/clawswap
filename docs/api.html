@@ -68,6 +68,8 @@ Stream Deck keys and the React example all use this API.</p>
   <tr><td><code>POST /select</code></td><td><code>{"project": "&lt;id&gt;"}</code> or <code>{"next": true}</code></td><td>Selects a project, or the one after the selected one; 200 and <code>{"selected": "&lt;id&gt;"}</code>, 404 for no such project.</td></tr>
   <tr><td><code>GET /daemon</code></td><td></td><td>200 and <code>{"clawswap": "daemon", "port", "pid"}</code>: how <code>clawswap up</code> knows the daemon is running.</td></tr>
   <tr><td><code>POST /daemon/projects</code></td><td><code>{"cwd": "…", "env": {…}}</code></td><td>Runs the project whose config is found from <code>cwd</code>, with that shell's environment for its commands; 200 and <code>{"id", "name", "root", "url"}</code>, 422 when the config doesn't load or another checkout has its id. With <code>"from_pane": true</code> (<code>clawswap watch</code> sends it), 410 for a project <code>clawswap down</code> took down. <code>clawswap up</code> and <code>clawswap watch</code> send it. No browser may: it runs the config's code.</td></tr>
+  <tr><td><code>POST /daemon/devices</code></td><td><code>{"token", "user_agent", "ip", "via"}</code></td><td>For an app on this machine that has signed its own user in: lets the user's device in with no code (<a href="page.html#app-sign-in">signing in with your app</a>). 200 and <code>{"token", "cookie", "max_age"}</code>: the same <code>token</code> back while that device is still signed in, else a new one. The app sets it as the device's <code>cookie</code>. This machine only, and no browser.</td></tr>
+  <tr><td><code>POST /daemon/devices/forget</code></td><td><code>{"token"}</code></td><td>The app's sign-out: forgets that device. This machine only, and no browser.</td></tr>
 </table>
 <p>POSTs need <code>Content-Type: application/json</code>.</p>
 <pre><code>curl -s http://127.0.0.1:27390/p/bmx/state
@@ -131,14 +133,19 @@ data: {"project":"bmx","root":"/home/you/bmx","at":1794440000000}</code></pre>
 
 <h2 id="security">Who can call it</h2>
 <ul>
-  <li>It answers this machine only. It listens on every IPv4 address, so that an app's page opened at this
-    machine's network address (<code>http://192.168.1.20:4000</code>) can reach it there: Chrome won't let a plain-http
-    page at a network address call <code>localhost</code>. A connection from any other machine gets a 403, and the
-    <code>Host</code> header must be <code>localhost</code>, <code>127.0.0.1</code> or one of this machine's addresses,
-    which also stops DNS rebinding. The same goes for the pages, including the config editor.</li>
+  <li>It answers this machine, and the devices on its network you've <a href="page.html#devices">signed in</a>. It
+    listens on every IPv4 address, so that an app's page opened at this machine's network address
+    (<code>http://192.168.1.20:4000</code>) can reach it there: Chrome won't let a plain-http page at a network address
+    call <code>localhost</code>. A device on a private network (10/8, 172.16/12, 192.168/16, 169.254/16) that hasn't
+    signed in gets a 401 with <code>"signin": true</code> from the API, and a sign-in form for a page; any other machine
+    gets a 403. The <code>Host</code> header must be <code>localhost</code>, <code>127.0.0.1</code> or one of this
+    machine's addresses, which also stops DNS rebinding. The same goes for the pages, including the config editor.
+    Registering a project (<code>POST /daemon/projects</code>) and letting a device in (<code>POST /daemon/devices</code>)
+    are for programs on this machine only.</li>
   <li>Browsers only from allowed origins, for a project's paths: the daemon's own, that project's servers'
     ports at <code>localhost</code>, <code>127.0.0.1</code> or this machine's own addresses, and its config's <code>origins</code>. One project's app
-    can't call another project's paths. A page elsewhere can't make the browser send a
+    can't call another project's paths. Those origins may send credentials (<code>credentials: "include"</code>,
+    <code>new EventSource(url, { withCredentials: true })</code>), which is how a signed-in device's cookie gets there. A page elsewhere can't make the browser send a
     JSON POST here without a CORS preflight, which only those origins pass.</li>
   <li>Webhook deliveries are only a hint to look again; the watcher never acts on their contents.</li>
 </ul>

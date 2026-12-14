@@ -36,6 +36,30 @@ defmodule ClawswapWeb.View do
     deck_changed()
   end
 
+  @doc "The sign-in code or the signed-in devices changed (`Clawswap.Devices`): tells the index page."
+  def devices_changed(status) do
+    if Hologram.enabled?(), do: Hologram.Realtime.broadcast_action(:clawswap_index, :devices_changed, devices: devices(status))
+    :ok
+  end
+
+  @doc """
+  The front page's devices section: `%{code, urls, devices}`, the code being shown (nil when none), where
+  another device finds the daemon, and the signed-in devices, `[%{id, name, ip, at}]`.
+  """
+  def devices(status \\ Clawswap.Devices.status()) do
+    %{
+      code: status.code && status.code.code,
+      urls: lan_urls(),
+      devices: for(d <- status.devices, do: %{d | at: (d.at || "") |> String.slice(0, 10)})
+    }
+  end
+
+  # Where another device finds clawswap: this machine's network addresses.
+  defp lan_urls do
+    port = Clawswap.Application.port() || 27390
+    for a <- ClawswapWeb.ThisMachine.own_addresses(), not String.starts_with?(a, "127."), do: "http://#{a}:#{port}"
+  end
+
   @doc "What the deck shows changed (its owner, what its keys serve, or that project): tells the pages' decks."
   def deck_changed do
     if Hologram.enabled?(), do: Hologram.Realtime.broadcast_action(:clawswap_deck, :draw, deck: deck())

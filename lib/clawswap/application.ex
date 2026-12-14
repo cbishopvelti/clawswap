@@ -34,7 +34,7 @@ defmodule Clawswap.Application do
     # A stopping daemon closes the pages' event streams at once rather than after Bandit's 15 seconds: a
     # page only reconnects (to the daemon `clawswap up` starts next) once its stream has closed.
     # Every IPv4 address, so a page at this machine's network address reaches it there; ClawswapWeb.ThisMachine
-    # turns away every other machine.
+    # turns away every other machine but the devices signed in to it.
     http = [ip: {0, 0, 0, 0}, port: port, thousand_island_options: [shutdown_timeout: 500]]
     Application.put_env(:clawswap, ClawswapWeb.Endpoint, Keyword.merge(endpoint, http: http, server: true))
     :persistent_term.put({__MODULE__, :port}, port)
@@ -55,6 +55,7 @@ defmodule Clawswap.Application do
        project_opts: [on_change: &ClawswapWeb.View.broadcast/2, on_debug: &ClawswapWeb.DebugView.broadcast/2]}
 
     {:ok, _} = Supervisor.start_child(Clawswap.Supervisor, {Clawswap.DeckOwner, on_change: &ClawswapWeb.View.deck_changed/0})
+    {:ok, _} = Supervisor.start_child(Clawswap.Supervisor, {Clawswap.Devices, on_change: &ClawswapWeb.View.devices_changed/1})
     # Before the projects, whose watchers follow it.
     {:ok, _} = Supervisor.start_child(Clawswap.Supervisor, Clawswap.SharedSmee)
     {:ok, _} = Supervisor.start_child(Clawswap.Supervisor, projects)

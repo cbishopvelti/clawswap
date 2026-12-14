@@ -28,7 +28,7 @@ clawswap daemon on 127.0.0.1:27390  ◀── OpenDeck keys,
   └── log ──▶ clawswap watch, in each session's clawswap pane
 ```
 
-One daemon on port 27390 (for this machine only) runs every project you've started with `clawswap up` (each under `/p/<id>`,
+One daemon on port 27390 (for this machine, and the phones or tablets you [sign in](https://cbishopvelti.github.io/clawswap/page.html#devices)) runs every project you've started with `clawswap up` (each under `/p/<id>`,
 all of them listed at `/`), and the Stream Deck's keys follow whichever project is selected, or are pinned to one.
 
 It's all Elixir: the daemon is an OTP app, its page is a [Hologram](https://hologram.page) page served by Phoenix,
