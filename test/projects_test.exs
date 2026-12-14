@@ -89,6 +89,8 @@ defmodule Clawswap.ProjectsTest do
     task = Task.async(ProjectLog.wrap(fn -> Watcher.step_runner(project).(step) end, log))
     assert Task.await(task) == :ok
     TestRepo.until(fn -> ProjectLog.text(log) =~ "env | shop's" end)
+    # With how long the step took.
+    TestRepo.until(fn -> ProjectLog.text(log) =~ ~r/env \| took \d+\.\ds/ end)
   end
 
   test "what a project's watcher prints goes to its log, and to the panes following it", %{repos: [shop, _], env: env} do
