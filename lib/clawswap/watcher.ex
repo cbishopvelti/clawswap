@@ -828,6 +828,17 @@ defmodule Clawswap.Watcher do
   @doc "The real step runner: output goes to the watcher's pane (or the terminal, for `up` and `update`)."
   def step_runner(project) do
     env = Clawswap.HostEnv.for_project(project[:host_env])
-    fn step -> Clawswap.Run.stream(step.cmd, step.args, cwd: Path.expand(step.cwd, project.root), prefix: "  #{step.name} | ", env: env) end
+    fn step ->
+      prefix = "  #{step.name} | "
+      started = System.monotonic_time(:millisecond)
+      result = Clawswap.Run.stream(step.cmd, step.args, cwd: Path.expand(step.cwd, project.root), prefix: prefix, env: env)
+      # How long it took, so a slow update shows which step to blame.
+      IO.write("#{prefix}took #{duration(System.monotonic_time(:millisecond) - started)}\n")
+      result
+    end
   end
+
+  @doc false
+  def duration(ms) when ms < 60_000, do: "#{Float.round(ms / 1000, 1)}s"
+  def duration(ms), do: "#{div(ms, 60_000)}m #{rem(div(ms, 1000), 60)}s"
 end
