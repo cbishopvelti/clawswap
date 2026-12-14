@@ -30,6 +30,11 @@ defmodule ClawswapWeb.Api do
                                             a page reports, so a tool can follow the project you're looking at
       POST /select  {"project": id}         selects a project ({"next": true}: the one after the selected one)
       GET  /daemon                          {"clawswap": "daemon", "port": ..., "pid": ...}
+      POST /daemon/devices {"token", "user_agent", "ip", "via"}
+                                            for an app on this machine that has signed its user in: the
+                                            device's token back if it's still signed in, else a new one
+                                            ({token, cookie, max_age}), for the app to set as that cookie
+      POST /daemon/devices/forget {"token"} the app's sign-out: forgets that device
       POST /daemon/projects {"cwd", "env"}  registers the project whose config is found from cwd, with the
                                             shell's environment (`clawswap up` and `clawswap watch` do);
                                             with "from_pane": true (watch), 410 for a project taken down
@@ -48,7 +53,9 @@ defmodule ClawswapWeb.Api do
   alias Clawswap.{Project, ProjectLog, Projects, Watcher}
 
   @project_paths ["/state", "/switch", "/pull", "/refresh", "/claude", "/walk", "/smee", "/focus", "/debug/screenshot.png"]
-  @daemon_paths ["/projects", "/select", "/daemon", "/daemon/projects", "/focus/events"]
+  @daemon_paths ["/projects", "/select", "/daemon", "/daemon/projects", "/daemon/devices", "/daemon/devices/forget", "/focus/events"]
+  # For programs on this machine, never a browser: they run a config's code, or let a device in.
+  @machine_only [{:daemon, "/daemon/projects"}, {:daemon, "/daemon/devices"}, {:daemon, "/daemon/devices/forget"}]
   # The log's stream says something this often, so a pane that went away is noticed.
   @log_beat_ms 15_000
 
@@ -102,10 +109,10 @@ defmodule ClawswapWeb.Api do
     peer = conn.assigns[:clawswap_peer] || :this_machine
 
     cond do
-      not ClawswapWeb.ThisMachine.own_host?(conn.host) || (origin && !allowed) || (origin && route == {:daemon, "/daemon/projects"}) ->
+      not ClawswapWeb.ThisMachine.own_host?(conn.host) || (origin && !allowed) || (origin && route in @machine_only) ->
         json(conn, 403, %{error: "Forbidden"})
 
-      route == {:daemon, "/daemon/projects"} and peer != :this_machine ->
+      route in @machine_only and peer != :this_machine ->
         json(conn, 403, %{error: "Forbidden"})
 
       conn.method == "OPTIONS" ->
@@ -197,6 +204,19 @@ defmodule ClawswapWeb.Api do
       _ ->
         json(conn, 400, %{error: ~s(Expected {"cwd": "...", "env": {...}})})
     end
+  end
+
+  # An app on this machine that has signed its user in lets the user's device in too (Clawswap.Devices.vouch/4).
+  defp post(conn, {:daemon, "/daemon/devices"}, body, _) do
+    name = ClawswapWeb.ThisMachine.device_name(string(body["user_agent"]) || "")
+    name = if is_binary(body["via"]) and body["via"] != "", do: "#{name}, via #{body["via"]}", else: name
+    token = Clawswap.Devices.vouch(string(body["token"]), name, string(body["ip"]))
+    json(conn, 200, %{token: token, cookie: Clawswap.Devices.cookie(), max_age: Clawswap.Devices.cookie_max_age()})
+  end
+
+  defp post(conn, {:daemon, "/daemon/devices/forget"}, body, _) do
+    Clawswap.Devices.forget_token(string(body["token"]) || "")
+    json(conn, 200, %{})
   end
 
   defp post(conn, {:daemon, "/select"}, body, _) do

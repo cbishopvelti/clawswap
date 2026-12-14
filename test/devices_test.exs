@@ -105,4 +105,40 @@ defmodule Clawswap.DevicesTest do
     assert ThisMachine.device_name("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Version/17.0 Mobile/15E148 Safari/604.1") == "Safari on iPhone"
     assert ThisMachine.device_name("") == "A device"
   end
+
+  defp api(path, body, opts) do
+    conn =
+      %{conn(:post, path, JSON.encode!(body)) | remote_ip: opts[:ip] || {127, 0, 0, 1}, host: "localhost", port: 27390}
+      |> put_req_header("content-type", "application/json")
+
+    conn = if opts[:origin], do: put_req_header(conn, "origin", opts[:origin]), else: conn
+    conn = ThisMachine.call(conn, [])
+    if conn.halted, do: conn, else: ClawswapWeb.Api.call(conn, [])
+  end
+
+  test "an app on this machine lets its signed-in user's device in, and out again" do
+    conn = api("/daemon/devices", %{user_agent: @ua, ip: "192.168.2.50", via: "bboard"}, [])
+    assert conn.status == 200
+    %{"token" => token, "cookie" => "clawswap_device"} = JSON.decode!(conn.resp_body)
+    assert request(:get, "/p/shop", token: token).assigns.clawswap_peer == :device
+    assert [%{name: "Chrome on Android, via bboard"}] = Devices.status().devices
+
+    # Still signed in: the same token back, no second device.
+    again = api("/daemon/devices", %{token: token, user_agent: @ua}, [])
+    assert JSON.decode!(again.resp_body)["token"] == token
+    assert length(Devices.status().devices) == 1
+
+    assert api("/daemon/devices/forget", %{token: token}, []).status == 200
+    assert request(:get, "/p/shop", token: token).status == 401
+  end
+
+  test "only a program on this machine can let a device in: not a browser, not a device" do
+    assert api("/daemon/devices", %{}, origin: "http://localhost:27390").status == 403
+    %{code: code} = Devices.new_code()
+    token = sign_in(code).resp_cookies[Devices.cookie()].value
+    conn = %{conn(:post, "/daemon/devices", "{}") | remote_ip: @phone, host: "localhost", port: 27390} |> put_req_cookie(Devices.cookie(), token)
+    conn = conn |> put_req_header("content-type", "application/json") |> ThisMachine.call([])
+    assert ClawswapWeb.Api.call(conn, []).status == 403
+    assert length(Devices.status().devices) == 1
+  end
 end

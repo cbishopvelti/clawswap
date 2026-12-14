@@ -113,6 +113,16 @@ devices, with Sign out for each. They're kept (as hashes) in <code>~/.local/stat
 <code>"signin": true</code>: show a Sign in button that opens the framed page, which is the sign-in form then. Once
 signed in, the frame posts <code>{ clawswap: "signed-in" }</code> to its parent; reload then. Only from an
 <code>http:</code> page: an https one can't call the daemon's plain http at a network address.</p>
+<h3 id="app-sign-in">Signing in with your app</h3>
+<p>An app with its own sign-in can sign its user's device in to clawswap too, so there's no code to type. When the
+user signs in (or on a page load, while they are), the app's dev server asks the daemon from this machine, with no
+<code>Origin</code>:</p>
+<pre><code>POST http://localhost:27390/daemon/devices
+{"token": "&lt;the request's clawswap_device cookie, if any&gt;", "user_agent": "…", "ip": "192.168.1.30", "via": "myapp"}
+→ {"token": "…", "cookie": "clawswap_device", "max_age": 31536000}</code></pre>
+<p>and sets that cookie, HttpOnly and SameSite=Lax, on its own response. Cookies don't keep to a port, so the
+daemon at the same address gets it too. On sign-out, <code>POST /daemon/devices/forget</code> with the token, and
+delete the cookie. Only do it for accounts you trust with this machine: clawswap runs code here.</p>
 
 <h2 id="embed">Embedding it in your app</h2>
 <p>Your app's dev page can show clawswap two ways: frame the watcher's page, or build its own control on the

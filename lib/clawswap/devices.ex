@@ -56,6 +56,17 @@ defmodule Clawswap.Devices do
   """
   def sign_in(code, name, ip, server \\ __MODULE__), do: call(server, {:sign_in, to_string(code), name, ip}, {:error, "clawswap isn't letting devices in"})
 
+  @doc """
+  For an app on this machine that signs its own users in (`POST /daemon/devices`): `token` back when
+  it's a signed-in device's still, else a new device's token, no code needed. The app has checked who's
+  there, and puts the token in the device's `clawswap_device` cookie itself: cookies don't keep to a
+  port, so one the app sets at this machine's address goes to the daemon there too.
+  """
+  def vouch(token, name, ip, server \\ __MODULE__), do: GenServer.call(server, {:vouch, token, name, ip})
+
+  @doc "Forgets the device whose token this is (the app's sign-out)."
+  def forget_token(token, server \\ __MODULE__), do: GenServer.call(server, {:forget_token, to_string(token)})
+
   @doc "Forgets a device (`id` from `status/1`'s devices): its cookie no longer lets it in."
   def forget(id, server \\ __MODULE__), do: GenServer.call(server, {:forget, id})
 
@@ -109,10 +120,7 @@ defmodule Clawswap.Devices do
 
       code ->
         if Plug.Crypto.secure_compare(given, code.code) do
-          token = Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
-          device = %{hash: hash(token), name: name, ip: ip, at: DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()}
-          state = %{state | devices: [device | state.devices], code: nil}
-          save(state)
+          {token, state} = add(%{state | code: nil}, name, ip)
           {:reply, {:ok, token}, changed(state)}
         else
           tries = code.tries - 1
@@ -122,6 +130,22 @@ defmodule Clawswap.Devices do
             else: {:reply, {:error, "Wrong code (#{tries} #{if tries == 1, do: "try", else: "tries"} left)"}, %{state | code: %{code | tries: tries}}}
         end
     end
+  end
+
+  def handle_call({:vouch, token, name, ip}, _from, state) do
+    if is_binary(token) and token != "" and Enum.any?(state.devices, &(&1.hash == hash(token))) do
+      {:reply, token, state}
+    else
+      {token, state} = add(state, name, ip)
+      {:reply, token, changed(state)}
+    end
+  end
+
+  def handle_call({:forget_token, token}, _from, state) do
+    hash = hash(token)
+    state = %{state | devices: Enum.reject(state.devices, &(&1.hash == hash))}
+    save(state)
+    {:reply, :ok, changed(state)}
   end
 
   def handle_call({:forget, id}, _from, state) do
@@ -136,6 +160,14 @@ defmodule Clawswap.Devices do
     code = with %{} = c <- live(state.code), do: Map.take(c, [:code, :until])
     devices = for d <- state.devices, do: %{id: id(d), name: d.name, ip: d.ip, at: d.at}
     %{code: code, devices: devices}
+  end
+
+  defp add(state, name, ip) do
+    token = Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+    device = %{hash: hash(token), name: name, ip: ip, at: DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()}
+    state = %{state | devices: [device | state.devices]}
+    save(state)
+    {token, state}
   end
 
   defp live(%{until: until} = code), do: if(until > now(), do: code)
