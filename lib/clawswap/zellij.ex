@@ -151,6 +151,27 @@ defmodule Clawswap.Zellij do
   end
 
   @doc """
+  Names the tab this process's pane is in. With several tabs, `rename-tab` alone would rename whichever
+  one is focused, so the tab is found from the pane (ZELLIJ_PANE_ID) when zellij can say which it is.
+  """
+  def rename_tab(project, name) do
+    sockets = socket_env(project)
+    action = fn args -> Run.capture("zellij", ["--session", project.session, "action" | args], env: sockets) end
+    pane_id = System.get_env("ZELLIJ_PANE_ID")
+
+    tab =
+      with id when id != nil <- pane_id,
+           {:ok, out} <- action.(["list-panes", "--json", "--tab"]),
+           {:ok, panes} <- JSON.decode(out) do
+        Enum.find_value(panes, fn p -> (not p["is_plugin"] and to_string(p["id"]) == id) && p["tab_id"] end)
+      else
+        _ -> nil
+      end
+
+    action.(["rename-tab" | if(tab, do: ["--tab-id", to_string(tab)], else: []) ++ [name]])
+  end
+
+  @doc """
   `%{stop: fn name, note -> ... end, start: fn name -> ... end}` for the watcher: replaces a server's
   pane in place, with a note while the switch runs, then with the server again. A server with no pane
   in the session (one the config gained after `up`) gets a new one.

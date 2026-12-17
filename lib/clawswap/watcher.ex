@@ -828,6 +828,7 @@ defmodule Clawswap.Watcher do
   @doc "The real step runner: output goes to the watcher's pane (or the terminal, for `up` and `update`)."
   def step_runner(project) do
     env = Clawswap.HostEnv.for_project(project[:host_env])
+
     fn step ->
       prefix = "  #{step.name} | "
       started = System.monotonic_time(:millisecond)

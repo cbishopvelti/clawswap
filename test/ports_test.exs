@@ -24,6 +24,19 @@ defmodule Clawswap.PortsTest do
     end
   end
 
+  test "fills the title with the project's name and its servers' ports" do
+    project = %{
+      id: "t#{System.unique_integer([:positive])}",
+      name: "app",
+      server_names: ["web", "api", "idle"],
+      servers: %{"web" => %{port: 4016}, "api" => %{port: 4017}, "idle" => %{port: nil}},
+      title: "{name} :{port} api :{port:api} idle {port:idle}"
+    }
+
+    assert Ports.title_text(project) == "app :4016 api :4017 idle -"
+    assert Ports.title_text(%{project | title: nil}) == ""
+  end
+
   # An old server outside the session holds the configured port (this test's own listener), so the server
   # takes the next one.
   test "finds a server on the port it moved to, from the marker in its environment" do

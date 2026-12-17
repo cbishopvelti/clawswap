@@ -116,6 +116,30 @@ defmodule Clawswap.Ports do
   end
 
   @doc """
+  The config's `title` with the live values filled in: `{name}` is the project's, `{port}` the first server's
+  port and `{port:server}` a named server's (a dash when it has none).
+  """
+  def title_text(project) do
+    first = List.first(project.server_names)
+
+    port = fn name ->
+      case name && server_port(project, name) do
+        nil -> "-"
+        n -> to_string(n)
+      end
+    end
+
+    Regex.replace(~r/\{([^}]+)\}/, project.title || "", fn whole, key ->
+      case String.split(key, ":", parts: 2) do
+        ["name"] -> project.name
+        ["port"] -> port.(first)
+        ["port", server] -> port.(server)
+        _ -> whole
+      end
+    end)
+  end
+
+  @doc """
   Waits (up to `ms`) for a server to listen: `:ok` on its configured port, `{:ok, port}` on the one it
   moved to, or `:timeout`. Something else already on the configured port (an old server outside the
   session) doesn't count while it can be seen not to be this server, so the wait goes on until the server
