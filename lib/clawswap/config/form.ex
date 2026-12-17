@@ -23,6 +23,7 @@ defmodule Clawswap.Config.Form do
     {:port, "Port", :integer, "27390"},
     {:multiplexer, "Multiplexer", :multiplexer, "detected"},
     {:layout, "zellij layout file", :string, "generated"},
+    {:title, "zellij tab title", :string, "the zellij default"},
     {:origins, "Origins allowed to call the API", :lines, "one per line; the servers' localhost ports always are"},
     {:restart_when, "Also restart the watcher when these change", :when, "paths or /regexes/, one per line"},
     {:short_name, "Short name for a branch", :code, "drops claude/"},

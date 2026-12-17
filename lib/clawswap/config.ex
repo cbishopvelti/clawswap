@@ -71,6 +71,7 @@ defmodule Clawswap.Config do
       servers: servers,
       panes: panes,
       layout: config[:layout],
+      title: config[:title],
       multiplexer: env.("CLAWSWAP_MULTIPLEXER") || config[:multiplexer],
       prepare: (config[:prepare] || []) |> Enum.with_index() |> Enum.map(fn {s, i} -> Plan.normalise_step(s, i) end),
       steps:

@@ -439,7 +439,16 @@ defmodule Clawswap.CLI do
     parent = parent_pid()
     spawn(fn -> exit_with(parent) end)
     catch_up_in_pane(project)
+    if project.title && Multiplexer.pick(project) == Clawswap.Zellij, do: spawn(fn -> title_loop(project, nil) end)
     watch_loop(project, 0, parent)
+  end
+
+  # Keeps the zellij tab named by the config's `title`, with the servers' ports in it (one may have moved).
+  defp title_loop(project, shown) do
+    title = Clawswap.Ports.title_text(project)
+    if title != shown, do: Clawswap.Zellij.rename_tab(project, title)
+    Process.sleep(5000)
+    title_loop(project, title)
   end
 
   defp parent_pid do
