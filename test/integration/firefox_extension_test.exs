@@ -49,18 +49,18 @@ defmodule Clawswap.FirefoxExtensionTest do
     {:os_pid, os_pid} = Port.info(firefox_port, :os_pid)
 
     on_exit(fn ->
-      # Firefox's own messages (the extension's errors among them), to see why when this fails.
-      with {:ok, text} <- File.read(log),
-           do: IO.puts(:stderr, text |> String.split("\n") |> Enum.filter(&(&1 =~ ~r/clawswap|Error|error/)) |> Enum.take(40) |> Enum.join("\n"))
+      # The end of Firefox's own output (the extension's errors among it), to see why when this fails.
+      with {:ok, text} <- File.read(log), do: IO.puts(:stderr, text |> String.split("\n") |> Enum.take(-40) |> Enum.join("\n"))
 
       System.cmd("kill", ["#{os_pid}"])
       File.rm_rf(dir)
     end)
 
-    eventually(fn -> match?({:ok, s} when is_port(s), :gen_tcp.connect(~c"127.0.0.1", port, [])) end, 100)
+    # A new profile's first start is slow on a CI runner.
+    eventually(fn -> match?({:ok, s} when is_port(s), :gen_tcp.connect(~c"127.0.0.1", port, [])) end, 600)
     # A temporary add-on, as about:debugging loads one: through Marionette, as BiDi's webExtension.install
     # only came in Firefox 138.
-    eventually(fn -> match?({:ok, s} when is_port(s), :gen_tcp.connect(~c"127.0.0.1", marionette, [])) end, 100)
+    eventually(fn -> match?({:ok, s} when is_port(s), :gen_tcp.connect(~c"127.0.0.1", marionette, [])) end, 600)
     assert {:ok, %{"value" => @id}} = Clawswap.Test.Marionette.install_temporary(marionette, extension)
     bidi = Bidi.connect(port)
 
