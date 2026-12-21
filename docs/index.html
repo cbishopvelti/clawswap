@@ -101,7 +101,9 @@ show up straight away is set up for you (<a href="install.html#project">Install<
 
 <h2 id="elixir">All Elixir</h2>
 <p>clawswap is written in Elixir. The daemon is an OTP application, its pages are Hologram pages served by
-Phoenix, and the OpenDeck plugin is an Elixir script. It runs on the Elixir its own <code>.tool-versions</code> pins,
+Phoenix, and the OpenDeck plugin is an Elixir script. The one exception is the small Firefox extension the
+<a href="opendeck.html#claude-web">Claude Code keys</a> use: browsers only run JavaScript extensions, so it only passes the
+keys' commands on to the page, and the daemon decides. It runs on the Elixir its own <code>.tool-versions</code> pins,
 not your project's (<a href="install.html#own-elixir">its own Elixir</a>). It started as <code>devtools/bmx-dev</code> in the bmx
 project; the servers and steps that were written into it are now a config file in each repo.</p>
 <div class="pager"><span></span><span><a href="install.html">Install →</a></span></div>

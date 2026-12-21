@@ -59,6 +59,8 @@ defmodule Clawswap.Application do
     # Before the projects, whose watchers follow it.
     {:ok, _} = Supervisor.start_child(Clawswap.Supervisor, Clawswap.SharedSmee)
     {:ok, _} = Supervisor.start_child(Clawswap.Supervisor, projects)
+    # The Claude Code keys' link to the Firefox extension.
+    {:ok, _} = Supervisor.start_child(Clawswap.Supervisor, Clawswap.ClaudeWeb)
     {:ok, _} = Supervisor.start_child(Clawswap.Supervisor, ClawswapWeb.Endpoint)
     Clawswap.Watcher.log("clawswap daemon on http://127.0.0.1:#{port}")
     :ok

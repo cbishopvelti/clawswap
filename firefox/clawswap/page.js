@@ -1,0 +1,142 @@
+// What clawswap's Claude Code keys do in the Claude Code tab. background.js injects this and calls one
+// function at a time by message; each answers an object, or throws an Error saying why it couldn't.
+// Claude's buttons are found by their labels (aria-label, title or text), not by class names, which change.
+
+(() => {
+  if (window.clawswapPage) return;
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const visible = (el) => el.getClientRects().length > 0;
+  const label = (el) => (el.getAttribute("aria-label") || el.getAttribute("title") || el.textContent || "").trim();
+  const buttons = () =>
+    [...document.querySelectorAll('button, [role="button"]')].filter(
+      (b) => visible(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true"
+    );
+
+  // Claude's mic button, and the button that stops it while it listens. "Stop" alone is Claude's stop
+  // response button, so a stop button has to name the mic too (or be the mic button, pressed).
+  const MIC = /\b(dictat\w*|voice|microphone|mic|record\w*|speak|speech|transcri\w*)\b/i;
+  const STOP = /\b(stop|finish|end|done)\b/i;
+  const micButton = () => buttons().find((b) => MIC.test(label(b)) && !STOP.test(label(b)) && b.getAttribute("aria-pressed") !== "true");
+  const stopButton = () =>
+    buttons().find((b) => MIC.test(label(b)) && (STOP.test(label(b)) || b.getAttribute("aria-pressed") === "true"));
+  const listening = () => !!stopButton();
+
+  // The prompt box: the focused textarea or contenteditable, else the last on the page (the composer).
+  const prompt = () => {
+    const all = [...document.querySelectorAll('textarea, [contenteditable="true"]')].filter(visible);
+    return all.find((el) => el === document.activeElement) || all[all.length - 1] || null;
+  };
+  const text = (box) => (box ? (box.tagName === "TEXTAREA" ? box.value : box.innerText).trim() : "");
+
+  // Waits until `done()`, checking every 100 ms, for up to `ms`. Answers whether it happened.
+  const until = async (done, ms) => {
+    for (let waited = 0; waited < ms; waited += 100) {
+      if (done()) return true;
+      await sleep(100);
+    }
+    return done();
+  };
+
+  // Stops the mic and waits for what it heard to be written into the prompt: the mic is off, and the text
+  // has changed and stayed the same for a moment. Answers whether anything came.
+  const stopListening = async (box) => {
+    const before = text(box);
+    stopButton().click();
+    let last = before;
+    let since = Date.now();
+    const settled = await until(() => {
+      const now = text(prompt() || box);
+      if (now !== last) {
+        last = now;
+        since = Date.now();
+      }
+      return !listening() && now !== before && Date.now() - since >= 800;
+    }, 20000);
+    return settled || text(prompt() || box) !== before;
+  };
+
+  const voice = async () => {
+    if (listening()) {
+      stopButton().click();
+      await until(() => !listening(), 2000);
+      return { listening: listening() };
+    }
+    const mic = micButton();
+    if (!mic) throw new Error("No mic button in the Claude Code tab");
+    mic.click();
+    await until(listening, 2000);
+    return { listening: listening() };
+  };
+
+  const send = async () => {
+    const box = prompt();
+    if (!box) throw new Error("No prompt box in the Claude Code tab");
+    if (listening() && !(await stopListening(box))) throw new Error("Nothing came from the mic");
+    const sendButton = buttons().find((b) => /^send\b/i.test(label(b)));
+    if (sendButton) {
+      sendButton.click();
+    } else {
+      const target = prompt() || box;
+      target.focus();
+      const enter = { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true };
+      target.dispatchEvent(new KeyboardEvent("keydown", enter));
+      target.dispatchEvent(new KeyboardEvent("keyup", enter));
+    }
+    return { sent: true };
+  };
+
+  const clear = async () => {
+    let box = prompt();
+    if (!box) throw new Error("No prompt box in the Claude Code tab");
+    if (listening()) await stopListening(box);
+    box = prompt() || box;
+    box.focus();
+    if (box.tagName === "TEXTAREA") {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+      setter.call(box, "");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    } else {
+      document.execCommand("selectAll");
+      document.execCommand("delete");
+    }
+    return { cleared: true };
+  };
+
+  // Attaches an image (a data: URL) to the prompt: through the page's file input, as if you'd picked the
+  // file, else as a paste into the prompt.
+  const attach = async (dataUrl, name) => {
+    const blob = await (await fetch(dataUrl)).blob();
+    const file = new File([blob], name, { type: blob.type || "image/png" });
+    const data = new DataTransfer();
+    data.items.add(file);
+    const input = document.querySelector('input[type="file"]');
+    if (input) {
+      input.files = data.files;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      return { attached: "file" };
+    }
+    const box = prompt();
+    if (!box) throw new Error("No prompt box in the Claude Code tab");
+    box.focus();
+    box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    return { attached: "paste" };
+  };
+
+  const click_merge = async () => {
+    const button = buttons().find((b) => /^merge\b/i.test(label(b)));
+    if (!button) throw new Error("No PR found for this session, and the page shows no Merge button");
+    button.click();
+    return { clicked: label(button) };
+  };
+
+  window.clawswapPage = { voice, send, clear, attach, click_merge, listening: async () => listening() };
+
+  if (typeof browser !== "undefined" && browser.runtime && browser.runtime.onMessage) {
+    browser.runtime.onMessage.addListener((message) => {
+      if (!message || !(message.clawswap in window.clawswapPage)) return undefined;
+      return window.clawswapPage[message.clawswap](...(message.args || []));
+    });
+  }
+})();
