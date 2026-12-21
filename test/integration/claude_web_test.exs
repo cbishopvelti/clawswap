@@ -65,7 +65,11 @@ defmodule Clawswap.ClaudeWebTest do
     chrome_port = Port.open({:spawn_executable, "/bin/sh"}, [:binary, :exit_status, args: ["-c", ~s(exec "$0" "$@" 2>/dev/null), chrome | args]])
     {:os_pid, os_pid} = Port.info(chrome_port, :os_pid)
     address = "127.0.0.1:#{port}"
-    assert Enum.any?(1..40, fn _ -> Process.sleep(250) || Clawswap.Walkthrough.Browser.debugger?(address) end)
+
+    assert Enum.any?(1..40, fn _ ->
+             Process.sleep(250)
+             Clawswap.Walkthrough.Browser.debugger?(address)
+           end)
 
     System.put_env("CLAWSWAP_CHROME_DEBUGGER", address)
     System.put_env("CLAWSWAP_CLAUDE_URL", "file://#{dir}/code")
