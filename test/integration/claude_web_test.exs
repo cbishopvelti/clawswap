@@ -103,6 +103,18 @@ defmodule Clawswap.ClaudeWebPageTest do
     assert call(last, "thread", [-1]) == %{"thread" => "This thread"}
   end
 
+  test "project_chat opens the project's own chat from one of its threads", c do
+    File.mkdir_p!(Path.join(c.dir, "code/project"))
+    link = ~s(<a href="chan_test1.html">Project chat</a><a href="chan_test1.html?thread=cmsg_9">A thread</a>)
+    File.write!(Path.join(c.dir, "code/project/chan_test1.html"), "<!doctype html>" <> link)
+    tab = open(c, "code/project/chan_test1.html?thread=cmsg_9")
+    assert %{"project" => "file://" <> _} = call(tab, "project_chat")
+    eventually(fn -> Enum.any?(Cdp.targets(c.address), &String.ends_with?(&1["url"], "/code/project/chan_test1.html")) end)
+
+    # Not in a project.
+    assert {:error, "Error: This Claude Code tab isn't in a project" <> _} = try_call(open(c, "code/session_abc123.html"), "project_chat")
+  end
+
   test "says when the page has no mic or Merge button", c do
     tab = open(c, "nomic.html")
     assert {:error, "Error: No mic button in the Claude Code tab" <> _} = try_call(tab, "voice")

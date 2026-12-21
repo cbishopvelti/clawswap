@@ -47,6 +47,9 @@ async function run(op) {
     case "focus":
       await show(claude);
       return page(claude, "focus");
+    case "project_chat":
+      await show(claude);
+      return page(claude, "project_chat");
     case "next_thread":
     case "previous_thread":
       await show(claude);

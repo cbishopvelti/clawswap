@@ -169,7 +169,19 @@
     return { thread: label(target) };
   };
 
-  window.clawswapPage = { voice, send, clear, attach, click_merge, focus, thread, listening: async () => listening() };
+  // Opens the project's own chat (the coordinator's, where the project's threads start): the project's
+  // address without a thread, through the page's link to it when it shows one.
+  const project_chat = async () => {
+    const match = location.href.match(/^(.*\/code\/project\/[^/?#]+)/);
+    if (!match) throw new Error("This Claude Code tab isn't in a project");
+    const home = match[1];
+    const link = [...document.querySelectorAll("a[href]")].find((a) => visible(a) && a.href.replace(/[?#].*$/, "") === home && !/[?&]thread=/.test(a.href));
+    if (link) link.click();
+    else location.href = home;
+    return { project: home };
+  };
+
+  window.clawswapPage = { voice, send, clear, attach, click_merge, focus, thread, project_chat, listening: async () => listening() };
 
   if (typeof browser !== "undefined" && browser.runtime && browser.runtime.onMessage) {
     browser.runtime.onMessage.addListener((message) => {

@@ -2,7 +2,7 @@
   "Name": "clawswap",
   "Description": "Switches a dev checkout's branch and restarts its servers, through the clawswap daemon; and drives Claude Code on the web in Firefox.",
   "Author": "clawswap",
-  "Version": "2.4.0",
+  "Version": "2.5.0",
   "SDKVersion": 2,
   "CodePath": "bin/plugin",
   "Icon": "icons/branch",
@@ -205,6 +205,22 @@
       "States": [
         {
           "Image": "icons/next-thread"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "pi/claude.html"
+    },
+    {
+      "UUID": "dev.clawswap.project-chat",
+      "Name": "Claude project chat",
+      "Tooltip": "Opens the project's own chat (the coordinator's) in the Claude Code tab in Firefox (needs clawswap up and clawswap's Firefox extension)",
+      "Icon": "icons/project-chat",
+      "States": [
+        {
+          "Image": "icons/project-chat"
         }
       ],
       "Controllers": [
