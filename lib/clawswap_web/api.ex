@@ -35,6 +35,13 @@ defmodule ClawswapWeb.Api do
                                             device's token back if it's still signed in, else a new one
                                             ({token, cookie, max_age}), for the app to set as that cookie
       POST /daemon/devices/forget {"token"} the app's sign-out: forgets that device
+      GET  /claude/web                      the Claude Code keys' view of the dev Chrome: {claude, app,
+                                            listening, pr} (Clawswap.ClaudeWeb.status/0)
+      POST /claude/voice                    starts or stops talking into the Claude Code tab's prompt
+      POST /claude/send                     stops talking and sends the prompt
+      POST /claude/merge                    merges the PR of the Claude Code tab's session
+      POST /claude/screenshot               attaches a screenshot of the app's tab to the prompt
+                                            (each 200 with what it did, or 422 {"error"}; this machine only)
       POST /daemon/projects {"cwd", "env"}  registers the project whose config is found from cwd, with the
                                             shell's environment (`clawswap up` and `clawswap watch` do);
                                             with "from_pane": true (watch), 410 for a project taken down
@@ -53,9 +60,12 @@ defmodule ClawswapWeb.Api do
   alias Clawswap.{Project, ProjectLog, Projects, Watcher}
 
   @project_paths ["/state", "/switch", "/pull", "/refresh", "/claude", "/walk", "/smee", "/focus", "/debug/screenshot.png"]
-  @daemon_paths ["/projects", "/select", "/daemon", "/daemon/projects", "/daemon/devices", "/daemon/devices/forget", "/focus/events"]
+  @claude_paths ["/claude/web", "/claude/voice", "/claude/send", "/claude/merge", "/claude/screenshot"]
+  @daemon_paths ["/projects", "/select", "/daemon", "/daemon/projects", "/daemon/devices", "/daemon/devices/forget", "/focus/events" | @claude_paths]
   # For programs on this machine, never a browser: they run a config's code, or let a device in.
-  @machine_only [{:daemon, "/daemon/projects"}, {:daemon, "/daemon/devices"}, {:daemon, "/daemon/devices/forget"}]
+  # And the Claude Code keys': they drive the dev Chrome and merge PRs.
+  @machine_only [{:daemon, "/daemon/projects"}, {:daemon, "/daemon/devices"}, {:daemon, "/daemon/devices/forget"}] ++
+                  for(path <- @claude_paths, do: {:daemon, path})
   # The log's stream says something this often, so a pane that went away is noticed.
   @log_beat_ms 15_000
 
@@ -169,6 +179,14 @@ defmodule ClawswapWeb.Api do
   defp dispatch(conn, {:daemon, "/daemon"}, _), do: json(conn, 200, %{clawswap: "daemon", port: Clawswap.Application.port(), pid: System.pid()})
   defp dispatch(conn, {:daemon, "/projects"}, _), do: json(conn, 200, %{projects: Projects.list(), selected: Projects.selected(), focused: Projects.focused()})
   defp dispatch(conn, {:daemon, "/focus/events"}, _) when conn.method == "GET", do: stream_focus(conn)
+
+  defp dispatch(conn, {:daemon, "/claude/web"}, _) when conn.method == "GET" do
+    case Clawswap.ClaudeWeb.status() do
+      {:error, message} -> json(conn, 200, %{error: message})
+      status -> json(conn, 200, status)
+    end
+  end
+
   defp dispatch(conn, {:project, _, "/state"}, project) when conn.method == "GET", do: json(conn, 200, Watcher.state(watcher(project)))
 
   defp dispatch(conn, {:project, _, "/debug/screenshot.png"}, project) when conn.method == "GET" do
@@ -227,6 +245,15 @@ defmodule ClawswapWeb.Api do
       {:ok, nil} -> json(conn, 404, %{error: "No projects yet"})
       {:ok, id} -> json(conn, 200, %{selected: id})
       {:error, message} -> json(conn, 404, %{error: message})
+    end
+  end
+
+  defp post(conn, {:daemon, "/claude/" <> key}, _body, _) when key in ["voice", "send", "merge", "screenshot"] do
+    fun = %{"voice" => :voice, "send" => :submit, "merge" => :merge, "screenshot" => :screenshot}[key]
+
+    case apply(Clawswap.ClaudeWeb, fun, [[]]) do
+      {:ok, done} -> json(conn, 200, done)
+      {:error, message} -> json(conn, 422, %{error: if(is_binary(message), do: message, else: inspect(message))})
     end
   end
 
