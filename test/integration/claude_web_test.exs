@@ -139,50 +139,86 @@ defmodule Clawswap.ClaudeWebPageTest do
     assert call(last, "thread", [-1]) == %{"thread" => "This thread"}
   end
 
-  test "in a project, thread walks the threads the orchestrator started, not the side menu", c do
+  test "in a project, thread walks the Threads panel's list in the order it shows", c do
     File.mkdir_p!(Path.join(c.dir, "code/project"))
 
-    # As claude.ai's project page is built: a side menu of other projects and sessions (links), and the
-    # orchestrator's chat with a line for each thread it started, whose name is a button that opens the
-    # thread in the side pane (here, by changing the address). The open thread's button is aria-current.
+    # As claude.ai's project page is built: a side menu of links; the orchestrator's chat with a line for
+    # each thread it started (oldest first); and the side panel, which shows either the open thread (with a
+    # "Back to Threads" button) or the Threads list: rows under Working and Resolved, in an order of its own.
     line = fn id, name ->
-      ~s(<div data-testid="project-thread-line" data-thread-root="#{id}"><span role="button" tabindex="0" onclick="location.search='?thread=#{id}'">#{name}</span><span data-testid="task-line-check">✓</span></div>)
+      ~s(<div data-testid="project-thread-line" data-thread-root="#{id}"><span role="button" tabindex="0" onclick="location.search='?thread=#{id}'">#{name}</span></div>)
+    end
+
+    row = fn id, name ->
+      ~s(<div data-testid="overview-thread-row" data-home-card="#{id}"><a href="?thread=#{id}" aria-hidden="true"></a><a data-home-title="true" href="?thread=#{id}">#{name}</a><a href="?thread=#{id}" data-home-status-line>status</a></div>)
     end
 
     page = """
     <!doctype html>
-    <nav aria-label="Sidebar">
-      <div role="toolbar" aria-label="Pinned"><a href="chan_other.html">Another project</a><a href="chan_p1.html" aria-current="page">This project</a></div>
-      <ul><li><a href="../session_first1.html">A session</a></li><li><a href="../session_last99.html">Another session</a></li></ul>
-    </nav>
-    <div data-chat-of="chan_p1" role="feed" aria-label="Chat messages">
-      <div data-entry-key="cmsg_0">You said: hello</div>
+    <nav aria-label="Sidebar"><a href="chan_other.html">Another project</a><a href="../session_first1.html">A session</a></nav>
+    <div data-chat-of="chan_p1" role="feed">
       #{line.("cmsg_1", "Thread one")}
-      <div data-entry-key="cmsg_x">Claude responded: more</div>
       #{line.("cmsg_2", "Thread two")}
       #{line.("cmsg_3", "Thread three")}
     </div>
-    <div role="region" aria-label="Thread two" data-pane-root><div role="tabpanel" aria-label="Threads">the open thread</div></div>
+    <div role="region" data-pane-root>
+      <div role="tabpanel" aria-label="Threads">
+        <div id="open-thread" hidden><button aria-label="Back to Threads" onclick="showList()">‹</button>the open thread</div>
+        <div id="list" role="group" data-overview-tab="threads" hidden>
+          <h4><button>Working 1</button></h4>#{row.("cmsg_3", "Thread three")}
+          <h4><button>Resolved 2</button></h4>#{row.("cmsg_1", "Thread one")}#{row.("cmsg_2", "Thread two")}
+        </div>
+      </div>
+    </div>
     <script>
-      const open = new URLSearchParams(location.search).get("thread");
-      for (const b of document.querySelectorAll('[data-thread-root] [role="button"]'))
-        if (b.parentElement.dataset.threadRoot === open) b.setAttribute("aria-current", "true");
+      function showList() { document.getElementById("open-thread").hidden = true; document.getElementById("list").hidden = false; }
+      if (new URLSearchParams(location.search).get("thread")) document.getElementById("open-thread").hidden = false;
+      else showList();
     </script>
     """
 
     File.write!(Path.join(c.dir, "code/project/chan_p1.html"), page)
-    tab = open(c, "code/project/chan_p1.html?thread=cmsg_2")
-    assert call(tab, "thread", [1]) == %{"thread" => "Thread three"}
-    eventually(fn -> js(tab, "location.search") == "?thread=cmsg_3" end)
-    eventually(fn -> js(tab, "document.readyState") == "complete" end)
-    assert {:error, "Error: This is the last thread" <> _} = try_call(tab, "thread", [1])
-    assert call(tab, "thread", [-1]) == %{"thread" => "Thread two"}
-    eventually(fn -> js(tab, "location.search") == "?thread=cmsg_2" end)
+    at = fn tab, search -> eventually(fn -> js(tab, "location.search") == search and js(tab, "document.readyState") == "complete" end) end
 
-    # The orchestrator's own chat open (no thread in the address): Next opens the first thread.
-    js(tab, "location.search = ''")
-    eventually(fn -> js(tab, "location.search") == "" and js(tab, "document.readyState") == "complete" end)
+    # Thread three is first in the panel (Working), then one and two (Resolved).
+    tab = open(c, "code/project/chan_p1.html?thread=cmsg_3")
     assert call(tab, "thread", [1]) == %{"thread" => "Thread one"}
+    at.(tab, "?thread=cmsg_1")
+    assert call(tab, "thread", [1]) == %{"thread" => "Thread two"}
+    at.(tab, "?thread=cmsg_2")
+
+    # At the end it says so, and leaves the thread open rather than the list.
+    assert {:error, "Error: This is the last thread" <> _} = try_call(tab, "thread", [1])
+    at.(tab, "?thread=cmsg_2")
+
+    assert call(tab, "thread", [-1]) == %{"thread" => "Thread one"}
+    at.(tab, "?thread=cmsg_1")
+    assert call(tab, "thread", [-1]) == %{"thread" => "Thread three"}
+    at.(tab, "?thread=cmsg_3")
+
+    # The list showing, no thread open: Next opens its first row.
+    js(tab, "location.search = ''")
+    at.(tab, "")
+    assert call(tab, "thread", [1]) == %{"thread" => "Thread three"}
+  end
+
+  test "in a project without the panel's list, thread walks the orchestrator's thread lines", c do
+    File.mkdir_p!(Path.join(c.dir, "code/project"))
+
+    line = fn id, name ->
+      ~s(<div data-testid="project-thread-line" data-thread-root="#{id}"><span role="button" tabindex="0" onclick="location.search='?thread=#{id}'">#{name}</span></div>)
+    end
+
+    page = """
+    <!doctype html>
+    <nav aria-label="Sidebar"><a href="../session_first1.html">A session</a></nav>
+    <div data-chat-of="chan_p2" role="feed">#{line.("cmsg_1", "Thread one")}#{line.("cmsg_2", "Thread two")}</div>
+    """
+
+    File.write!(Path.join(c.dir, "code/project/chan_p2.html"), page)
+    tab = open(c, "code/project/chan_p2.html?thread=cmsg_1")
+    assert call(tab, "thread", [1]) == %{"thread" => "Thread two"}
+    eventually(fn -> js(tab, "location.search") == "?thread=cmsg_2" end)
   end
 
   test "orchestrator puts the cursor in the project chat's box, and the keys then act there", c do
