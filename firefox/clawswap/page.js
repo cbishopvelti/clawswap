@@ -13,20 +13,42 @@
       (b) => visible(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true"
     );
 
+  // The prompt box: the focused textarea or contenteditable, else the one last focused, else the last on
+  // the page. A project's page has two (the project chat's and the open thread's), so this is the one the
+  // keys act on, and its own buttons are the ones they press.
+  const BOX = 'textarea, [contenteditable="true"]';
+  let lastBox = null;
+  document.addEventListener("focusin", (e) => e.target.matches && e.target.matches(BOX) && (lastBox = e.target), true);
+  const prompt = () => {
+    const all = [...document.querySelectorAll(BOX)].filter(visible);
+    const active = all.find((el) => el === document.activeElement || el.contains(document.activeElement));
+    // Remembered here too: this script only comes in at the first key press, after that focus.
+    if (active) lastBox = active;
+    return active || (lastBox && lastBox.isConnected && visible(lastBox) ? lastBox : null) || all[all.length - 1] || null;
+  };
+
+  // The button for `test` nearest the prompt box: in the smallest of its containers that has one (its own
+  // composer's), else the first on the page.
+  const near = (test) => {
+    const box = prompt();
+    const all = buttons().filter(test);
+    for (let el = box && box.parentElement; el; el = el.parentElement) {
+      const found = all.find((b) => el.contains(b));
+      if (found) return found;
+    }
+    return all[0];
+  };
+
   // Claude's mic button, and the button that stops it while it listens. "Stop" alone is Claude's stop
   // response button, so a stop button has to name the mic too (or be the mic button, pressed).
   const MIC = /\b(dictat\w*|voice|microphone|mic|record\w*|speak|speech|transcri\w*)\b/i;
   const STOP = /\b(stop|finish|end|done)\b/i;
-  const micButton = () => buttons().find((b) => MIC.test(label(b)) && !STOP.test(label(b)) && b.getAttribute("aria-pressed") !== "true");
-  const stopButton = () =>
-    buttons().find((b) => MIC.test(label(b)) && (STOP.test(label(b)) || b.getAttribute("aria-pressed") === "true"));
+  const isMic = (b) => MIC.test(label(b)) && !STOP.test(label(b)) && b.getAttribute("aria-pressed") !== "true";
+  const isStop = (b) => MIC.test(label(b)) && (STOP.test(label(b)) || b.getAttribute("aria-pressed") === "true");
+  const micButton = () => near(isMic);
+  const stopButton = () => near(isStop);
   const listening = () => !!stopButton();
 
-  // The prompt box: the focused textarea or contenteditable, else the last on the page (the composer).
-  const prompt = () => {
-    const all = [...document.querySelectorAll('textarea, [contenteditable="true"]')].filter(visible);
-    return all.find((el) => el === document.activeElement) || all[all.length - 1] || null;
-  };
   const text = (box) => (box ? (box.tagName === "TEXTAREA" ? box.value : box.innerText).trim() : "");
 
   // Waits until `done()`, checking every 100 ms, for up to `ms`. Answers whether it happened.
@@ -71,7 +93,7 @@
 
   // Presses Claude's Send button, as you would: nothing more.
   const send = async () => {
-    const button = buttons().find((b) => /^send\b/i.test(label(b)));
+    const button = near((b) => /^send\b/i.test(label(b)));
     if (!button) throw new Error("No Send button in the Claude Code tab (is the prompt empty?)");
     button.click();
     return { sent: true };
