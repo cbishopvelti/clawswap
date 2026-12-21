@@ -8,7 +8,8 @@ defmodule Clawswap.Deck do
   The Claude Code keys drive Claude Code on the web in Firefox, through the daemon (`Clawswap.ClaudeWeb`)
   and clawswap's Firefox extension: "Claude voice" presses Claude's mic button, "Claude send" sends the
   prompt, "Claude clear" empties it, "Claude words" types the words set on the key (its `words`
-  setting: "merge", "screenshot", …) into the prompt, and Claude takes it from there, "Claude focus" brings the
+  setting: "merge", "screenshot", …) into the prompt, and Claude takes it from there (with its `send`
+  setting on, the key sends them straight away), "Claude focus" brings the
   Claude Code tab forward with the cursor in the prompt, and "Claude next thread" / "Claude previous
   thread" move through Claude's thread list, and "Claude orchestrator" puts the cursor in the orchestrator's
   prompt box (the project's own chat), and "Claude threads" shows the project's list of threads (pressed again, the thread again). They follow no project: they serve the Claude Code tab.
@@ -282,7 +283,7 @@ defmodule Clawswap.Deck do
         Map.put(look, :status, "Prompt")
 
       kind == :words ->
-        Map.put(look, :status, if(words, do: "Types it", else: "Set the words"))
+        Map.put(look, :status, if(words, do: if(settings["send"] == true, do: "Types and sends", else: "Types it"), else: "Set the words"))
 
       kind == :focus ->
         Map.put(look, :status, claude["claude"]["title"] || "")
@@ -555,7 +556,13 @@ defmodule Clawswap.Deck do
     if instance.kind == :words and words == nil do
       s.send.(%{event: "showAlert", context: context})
     else
-      body = if instance.kind == :words, do: %{words: words}, else: %{}
+      body =
+        cond do
+          instance.kind != :words -> %{}
+          instance.settings["send"] == true -> %{words: words, send: true}
+          true -> %{words: words}
+        end
+
       request(context, {:pressed, instance.kind}, fn -> s.fetch.(:post, url_of(instance, s.url) <> path, body) end)
     end
 

@@ -87,6 +87,9 @@ defmodule Clawswap.ClaudeWeb do
   @doc ~s|Types `words` at the end of the prompt ("merge", "screenshot", …), and Claude takes it from there.|
   def type(server \\ __MODULE__, words) when is_binary(words), do: command(server, "type", %{words: words})
 
+  @doc "Types `words` at the end of the prompt, as `type/2` does, and presses Claude's Send button straight away."
+  def type_and_send(server \\ __MODULE__, words) when is_binary(words), do: command(server, "type", %{words: words, send: true})
+
   defp fresh(server) do
     case call(server, :report) do
       {:ok, nil} -> {:error, @not_connected}

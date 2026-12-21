@@ -40,7 +40,9 @@ defmodule ClawswapWeb.Api do
       POST /claude/voice                    presses Claude's mic button (starts or stops listening)
       POST /claude/send                     presses Claude's Send button
       POST /claude/clear                    empties the prompt
-      POST /claude/type {"words": ...}      types the words at the end of the prompt (a words key's)
+      POST /claude/type {"words": ..., "send": true?}
+                                            types the words at the end of the prompt (a words key's), and with
+                                            send presses Claude's Send button straight away
       POST /claude/focus                    brings the Claude Code tab forward, the cursor in the prompt
       POST /claude/next, /claude/previous   opens the next (or previous) thread in Claude's list
       POST /claude/orchestrator             puts the cursor in the orchestrator's prompt box (the project's own chat)
@@ -287,7 +289,8 @@ defmodule ClawswapWeb.Api do
 
   defp post(conn, {:daemon, "/claude/type"}, body, _) do
     with words when is_binary(words) <- body["words"], words when words != "" <- String.trim(words) do
-      claude_answer(conn, Clawswap.ClaudeWeb.type(words))
+      type = if body["send"] == true, do: &Clawswap.ClaudeWeb.type_and_send/1, else: &Clawswap.ClaudeWeb.type/1
+      claude_answer(conn, type.(words))
     else
       _ -> json(conn, 422, %{error: "No words to type"})
     end

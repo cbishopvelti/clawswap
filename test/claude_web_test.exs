@@ -32,7 +32,7 @@ defmodule Clawswap.ClaudeWebUnitTest do
           receive do
             {:claude_command, %{id: id, op: op} = command} ->
               send(me, {:command, op})
-              if command[:words], do: send(me, {:words, command.words})
+              if command[:words], do: send(me, {:words, command.words, command[:send] == true})
               ClaudeWeb.done(id, answer.(op))
           end
         end)
@@ -86,10 +86,18 @@ defmodule Clawswap.ClaudeWebUnitTest do
     extension(fn "type" -> {:ok, %{"typed" => "merge"}} end)
     assert {:ok, %{"typed" => "merge"}} = ClaudeWeb.type("merge")
     assert_received {:command, "type"}
-    assert_received {:words, "merge"}
+    assert_received {:words, "merge", false}
     assert {200, %{"typed" => "merge"}} = api(:post, "/claude/type", %{words: " merge it "})
     assert_received {:command, "type"}
-    assert_received {:words, "merge it"}
+    assert_received {:words, "merge it", false}
+
+    # A key set to send straight away.
+    assert {200, _} = api(:post, "/claude/type", %{words: "merge", send: true})
+    assert_received {:command, "type"}
+    assert_received {:words, "merge", true}
+    assert {:ok, _} = ClaudeWeb.type_and_send("go")
+    assert_received {:command, "type"}
+    assert_received {:words, "go", true}
 
     assert {422, %{"error" => "No words to type"}} = api(:post, "/claude/type", %{})
     assert {422, %{"error" => "No words to type"}} = api(:post, "/claude/type", %{words: "  "})

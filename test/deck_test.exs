@@ -349,6 +349,7 @@ defmodule Clawswap.DeckTest do
     appear(deck, "s", %{}, 0, 1, "dev.clawswap.send")
     appear(deck, "m", %{"words" => " merge "}, 0, 2, "dev.clawswap.words")
     appear(deck, "x", %{}, 0, 3, "dev.clawswap.words")
+    appear(deck, "g", %{"words" => "go on", "send" => true}, 1, 1, "dev.clawswap.words")
     appear(deck, "c", %{}, 0, 4, "dev.clawswap.clear")
     appear(deck, "f", %{}, 2, 0, "dev.clawswap.focus")
     appear(deck, "n", %{}, 2, 1, "dev.clawswap.next-thread")
@@ -365,6 +366,7 @@ defmodule Clawswap.DeckTest do
     assert words =~ ">merge<"
     assert words =~ "Types it"
     assert image("x") =~ "Set the words"
+    assert image("g") =~ "Types and sends"
     # They take no branch: the branch key still shows the first one.
     assert image("b") =~ "claude-main"
 
@@ -378,6 +380,9 @@ defmodule Clawswap.DeckTest do
     tap_key(deck, "m")
     assert_receive {:request, "http://dev/claude/type", %{words: "merge"}}
     assert_receive {:sent, %{event: "showOk", context: "m"}}
+    # One set to send straight away says so in what it posts.
+    tap_key(deck, "g")
+    assert_receive {:request, "http://dev/claude/type", %{words: "go on", send: true}}
     # With no words set there's nothing to type: an alert.
     tap_key(deck, "x")
     assert_receive {:sent, %{event: "showAlert", context: "x"}}

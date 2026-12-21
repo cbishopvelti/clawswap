@@ -56,9 +56,11 @@ async function run(op, command) {
     case "previous_thread":
       await show(claude);
       return page(claude, "thread", [op === "next_thread" ? 1 : -1]);
-    case "type":
-      if (typeof command.words !== "string" || !command.words.trim()) throw new Error("No words to type");
-      return page(claude, "type", [command.words.trim()]);
+    case "type": {
+      const words = typeof command.words === "string" ? command.words.trim() : "";
+      if (!words) throw new Error("No words to type");
+      return page(claude, "type", [words, command.send === true]);
+    }
     default:
       throw new Error("Unknown command " + op);
   }

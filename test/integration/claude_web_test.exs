@@ -117,6 +117,25 @@ defmodule Clawswap.ClaudeWebPageTest do
     assert js(tab, "document.getElementById('prompt').innerText.trim()") == "look at this screenshot"
   end
 
+  test "type with send presses Send once the words are in and the button is ready", c do
+    tab = open(c, "code/session_abc123.html")
+    js(tab, "document.getElementById('prompt').textContent = 'please'")
+    # Claude's Send button is off for a moment after the prompt changes.
+    js(tab, "const b = document.getElementById('send'); b.disabled = true; setTimeout(() => (b.disabled = false), 300)")
+    assert call(tab, "type", ["merge", true]) == %{"typed" => "merge", "sent" => true}
+    assert js(tab, "window.sent") == ["please merge"]
+    assert js(tab, "document.getElementById('prompt').innerText.trim()") == ""
+
+    # Without the flag it only types.
+    assert call(tab, "type", ["merge", false]) == %{"typed" => "merge"}
+    assert js(tab, "window.sent") == ["please merge"]
+
+    # With no Send button, it says so (the words stay typed).
+    js(tab, "document.getElementById('send').remove(); document.getElementById('chat-send').remove()")
+    assert {:error, "Error: Typed the words, but there's no Send button" <> _} = try_call(tab, "type", ["now", true])
+    assert js(tab, "document.getElementById('prompt').innerText.trim()") == "merge now"
+  end
+
   test "focus puts the cursor in the prompt", c do
     tab = open(c, "code/session_abc123.html")
     assert call(tab, "focus") == %{"focused" => true}
@@ -353,7 +372,9 @@ defmodule Clawswap.ClaudeWebPageTest do
     {:ok, {{_, 200, _}, _, _}} = :httpc.request(:put, {~c"http://#{c.address}/json/new?#{url}", [], ~c"text/plain", ""}, [], [])
     eventually(fn -> Enum.find(Cdp.targets(c.address), &(&1["url"] == url)) end)
     tab = Enum.find(Cdp.targets(c.address), &(&1["url"] == url))
-    eventually(fn -> js(tab, "document.readyState") == "complete" end)
+    # The page itself, not the blank one the tab starts on (which is "complete" too, and where a test's
+    # first look found no prompt or button now and then).
+    eventually(fn -> js(tab, "document.readyState === 'complete' && location.href") == url end)
     tab
   end
 

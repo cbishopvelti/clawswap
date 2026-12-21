@@ -8,10 +8,9 @@
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const visible = (el) => el.getClientRects().length > 0;
   const label = (el) => (el.getAttribute("aria-label") || el.getAttribute("title") || el.textContent || "").trim();
-  const buttons = () =>
-    [...document.querySelectorAll('button, [role="button"]')].filter(
-      (b) => visible(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true"
-    );
+  const allButtons = () => [...document.querySelectorAll('button, [role="button"]')].filter(visible);
+  const enabled = (b) => !b.disabled && b.getAttribute("aria-disabled") !== "true";
+  const buttons = () => allButtons().filter(enabled);
 
   // The prompt box: the focused textarea or contenteditable, else the one last focused, else the last on
   // the page. A project's page has two (the project chat's and the open thread's), so this is the one the
@@ -28,15 +27,19 @@
   };
 
   // The button for `test` nearest the prompt box: in the smallest of its containers that has one (its own
-  // composer's), else the first on the page.
+  // composer's), and only if it can be pressed now. It never looks in a container that holds another
+  // prompt box, nor past a button that's off: the other composer's Send, say, would send what's in that
+  // one. With no prompt box at all, the first on the page.
   const near = (test) => {
     const box = prompt();
-    const all = buttons().filter(test);
-    for (let el = box && box.parentElement; el; el = el.parentElement) {
+    const all = allButtons().filter(test);
+    if (!box) return all.find(enabled);
+    const others = [...document.querySelectorAll(BOX)].filter((el) => visible(el) && !el.contains(box) && !box.contains(el));
+    for (let el = box.parentElement; el && !others.some((other) => el.contains(other)); el = el.parentElement) {
       const found = all.find((b) => el.contains(b));
-      if (found) return found;
+      if (found) return enabled(found) ? found : undefined;
     }
-    return all[0];
+    return undefined;
   };
 
   // Claude's mic button, and the button that stops it while it listens. "Stop" alone is Claude's stop
@@ -97,8 +100,9 @@
   };
 
   // Presses Claude's Send button, as you would: nothing more.
+  const sendButton = () => near((b) => /^send\b/i.test(label(b)));
   const send = async () => {
-    const button = near((b) => /^send\b/i.test(label(b)));
+    const button = sendButton();
     if (!button) throw new Error("No Send button in the Claude Code tab (is the prompt empty?)");
     button.click();
     return { sent: true };
@@ -122,8 +126,10 @@
   };
 
   // Types `words` at the end of the prompt (after a space, if the prompt has text), as if you had: the
-  // words key types its words ("merge", "screenshot", …), and Claude takes it from there.
-  const type = async (words) => {
+  // words key types its words ("merge", "screenshot", …), and Claude takes it from there. With `andSend`
+  // (a words key set to send straight away) it then presses Send, once Claude's page has taken the words
+  // in and has its Send button ready.
+  const type = async (words, andSend) => {
     await focus();
     const box = prompt();
     const before = text(box);
@@ -136,7 +142,10 @@
       box.append(insert);
       box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: insert }));
     }
-    return { typed: words };
+    if (!andSend) return { typed: words };
+    if (!(await until(() => !!sendButton(), 2000))) throw new Error("Typed the words, but there's no Send button in the Claude Code tab");
+    sendButton().click();
+    return { typed: words, sent: true };
   };
 
   // Puts the cursor at the end of a prompt box.
