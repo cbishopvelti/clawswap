@@ -91,6 +91,23 @@ defmodule Clawswap.ClaudeWebPageTest do
     assert js(tab, "document.getElementById('prompt').innerText.trim()") == ""
   end
 
+  test "clear with the mic on waits for its words, but not long when it heard nothing", c do
+    tab = open(c, "code/session_abc123.html")
+    js(tab, "document.getElementById('prompt').focus()")
+    assert call(tab, "voice") == %{"listening" => true}
+    assert call(tab, "clear") == %{"cleared" => true}
+    refute js(tab, "document.getElementById('mic').getAttribute('aria-label')") == "Stop dictation"
+    assert js(tab, "document.getElementById('prompt').innerText.trim()") == ""
+
+    # The project chat's mic here writes nothing once stopped.
+    js(tab, "document.getElementById('chat-prompt').focus()")
+    assert call(tab, "voice") == %{"listening" => true}
+    {time, answer} = :timer.tc(fn -> call(tab, "clear") end)
+    assert answer == %{"cleared" => true}
+    assert js(tab, "document.getElementById('chat-mic').getAttribute('aria-label')") == "Start dictation"
+    assert time < 6_000_000
+  end
+
   test "type puts words at the end of the prompt, after a space if it has text", c do
     tab = open(c, "code/session_abc123.html")
     assert call(tab, "type", ["screenshot"]) == %{"typed" => "screenshot"}

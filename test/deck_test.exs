@@ -446,6 +446,7 @@ defmodule Clawswap.DeckTest do
     :gen_tcp.send(socket, WebSocket.frame(~s({"event":"x"})))
     assert_receive {:server_got, {[{:text, ~s({"event":"x"})}], ""}}, 2000
   end
+
   test "fetch: a slow press doesn't hold up the state GETs (the keys don't all go Not running)" do
     :inets.start()
     {:ok, listen} = :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true])

@@ -61,19 +61,24 @@
   };
 
   // Stops the mic and waits for what it heard to be written into the prompt: the mic is off, and the text
-  // has changed and stayed the same for a moment. Answers whether anything came.
+  // has changed and stayed the same for a moment. With the mic off and no words after a few seconds, it
+  // heard nothing, and the wait ends there. Answers whether anything came.
   const stopListening = async (box) => {
     const before = text(box);
     stopButton().click();
     let last = before;
     let since = Date.now();
+    let off = null;
     const settled = await until(() => {
       const now = text(prompt() || box);
       if (now !== last) {
         last = now;
         since = Date.now();
       }
-      return !listening() && now !== before && Date.now() - since >= 800;
+      if (listening()) off = null;
+      else if (off === null) off = Date.now();
+      if (off === null) return false;
+      return now !== before ? Date.now() - since >= 800 : Date.now() - off >= 3000;
     }, 20000);
     return settled || text(prompt() || box) !== before;
   };
