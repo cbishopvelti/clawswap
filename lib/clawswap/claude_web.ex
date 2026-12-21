@@ -1,21 +1,21 @@
 defmodule Clawswap.ClaudeWeb do
   @moduledoc """
   Claude Code on the web, driven from Stream Deck keys through clawswap's Firefox extension (firefox/):
-  talk into the prompt with Claude's own mic, send it, clear it, type "screenshot" into it, and merge
-  the PR the session made.
+  talk into the prompt with Claude's own mic, send it, clear it, and type a key's
+  words ("merge", "screenshot", …) into it.
 
   The extension, in your everyday Firefox, follows the daemon's `GET /claude/extension/events` and reports
   what it sees (`report/1`: the Claude Code tab used last, the app's tab, whether Claude's mic is on) about
   once a second. A key press becomes a command sent down that stream; the extension does it in the page and
-  posts the answer back (`done/2`). Merging is the daemon's own: the PR is found from the Claude Code tab's
-  link, among the running projects' PRs, and merged through GitHub's API.
+  posts the answer back (`done/2`). The daemon adds the PR the tab's session made to the keys' status, found
+  from the Claude Code tab's link among the running projects' PRs.
 
   This is a GenServer the daemon starts. Its functions answer `{:ok, map}` or `{:error, message}`.
   """
 
   use GenServer
 
-  alias Clawswap.{Git, GitHub, Project, Projects, Watcher}
+  alias Clawswap.{Project, Projects, Watcher}
 
   # A report older than this means the extension has gone (Firefox closed, the extension off).
   @fresh_ms 5_000
@@ -40,7 +40,7 @@ defmodule Clawswap.ClaudeWeb do
 
   @doc """
   For the keys: `%{claude, app, listening, pr}` (the Claude Code tab's title and url, the app's, whether
-  Claude's mic is on, and the PR a merge would merge; each nil when there's none), or `{:error, message}`
+  Claude's mic is on, and the PR the tab's session made; each nil when there's none), or `{:error, message}`
   when no extension is connected.
   """
   def status(server \\ __MODULE__, opts \\ []) do
@@ -81,25 +81,8 @@ defmodule Clawswap.ClaudeWeb do
   @doc "Opens the thread above in Claude's thread list."
   def previous_thread(server \\ __MODULE__), do: command(server, "previous_thread")
 
-  @doc ~s(Types "screenshot" into the prompt, and Claude takes it from there.)
-  def screenshot(server \\ __MODULE__), do: command(server, "screenshot")
-
-  @doc """
-  Merges the PR of the Claude Code tab's session: the one a running project lists with that session's link,
-  else a branch whose commits name it, through GitHub's API; when none matches, presses the page's own Merge
-  button. Options for tests: `views`, `request`, `token`, `repo`.
-  """
-  def merge(server \\ __MODULE__, opts \\ []) do
-    with {:ok, report} <- fresh(server),
-         %{"url" => url} <- report["claude"] || {:error, "No Claude Code tab in Firefox"} do
-      views = Keyword.get_lazy(opts, :views, &views/0)
-
-      case pr_for(url, views) || pr_from_commits(url, views) do
-        %{} = pr -> merge_pr(pr, opts)
-        nil -> command(server, "click_merge")
-      end
-    end
-  end
+  @doc ~s|Types `words` at the end of the prompt ("merge", "screenshot", …), and Claude takes it from there.|
+  def type(server \\ __MODULE__, words) when is_binary(words), do: command(server, "type", %{words: words})
 
   defp fresh(server) do
     case call(server, :report) do
@@ -109,8 +92,8 @@ defmodule Clawswap.ClaudeWeb do
     end
   end
 
-  defp command(server, op) do
-    case call(server, {:command, op}, @command_ms + 1000) do
+  defp command(server, op, with \\ %{}) do
+    case call(server, {:command, op, with}, @command_ms + 1000) do
       {:ok, answer} -> answer
       error -> error
     end
@@ -151,19 +134,6 @@ defmodule Clawswap.ClaudeWeb do
     end)
   end
 
-  # A branch whose newest commits' Claude-Session trailer names the tab's session (a PR whose description
-  # has no link).
-  defp pr_from_commits(url, views) do
-    Enum.find_value(views, fn {project, view} ->
-      Enum.find_value(view.branches || [], fn b ->
-        pr = b[:pr]
-
-        if pr && same_session?(url, Git.claude_session(project.root, b.branch, project.base)),
-          do: %{project: project, number: pr.number, title: pr.title, branch: b.branch}
-      end)
-    end)
-  end
-
   defp views do
     projects =
       try do
@@ -184,52 +154,6 @@ defmodule Clawswap.ClaudeWeb do
     end
   end
 
-  @doc """
-  Merges `pr` (`%{project, number}`) on GitHub: squash, else a merge commit, else rebase, whichever the
-  repo allows. Then the project's watcher looks again. `request` does the request (for tests).
-  """
-  def merge_pr(pr, opts \\ []) do
-    request = Keyword.get(opts, :request, &GitHub.request/4)
-
-    with token when is_binary(token) <- Keyword.get_lazy(opts, :token, &GitHub.token/0) || {:error, "No GitHub token: set GITHUB_TOKEN or gh auth login"},
-         repo when is_binary(repo) <-
-           Keyword.get_lazy(opts, :repo, fn -> Git.github_repo(pr.project.root) end) || {:error, "#{pr.project.root} has no GitHub origin"},
-         {:ok, _} = ok <- merge_with(request, repo, token, pr.number, ["squash", "merge", "rebase"]) do
-      unless opts[:request], do: Task.start(fn -> Watcher.refresh(Project.via(pr.project.id, :watcher)) end)
-      ok
-    end
-  end
-
-  defp merge_with(_request, _repo, _token, number, []), do: {:error, "GitHub wouldn't merge ##{number} any way"}
-
-  defp merge_with(request, repo, token, number, [method | rest]) do
-    headers = [
-      {"accept", "application/vnd.github+json"},
-      {"authorization", "Bearer #{token}"},
-      {"x-github-api-version", "2022-11-28"},
-      {"user-agent", "clawswap"}
-    ]
-
-    url = "https://api.github.com/repos/#{repo}/pulls/#{number}/merge"
-
-    case request.(:put, url, headers, JSON.encode!(%{merge_method: method})) do
-      {:ok, 200, _, _} ->
-        {:ok, %{merged: number, method: method}}
-
-      {:ok, 405, _, body} ->
-        message = with({:ok, %{"message" => m}} <- JSON.decode(body), do: m, else: (_ -> ""))
-        # 405 is also "not mergeable" (checks, conflicts): only a method the repo turned off tries the next.
-        if message =~ ~r/not allowed/i, do: merge_with(request, repo, token, number, rest), else: {:error, "##{number}: #{message}"}
-
-      {:ok, status, _, body} ->
-        message = with({:ok, %{"message" => m}} <- JSON.decode(body), do: ": #{m}", else: (_ -> ""))
-        {:error, "GitHub answered #{status}#{message}"}
-
-      {:error, reason} ->
-        {:error, reason}
-    end
-  end
-
   # The server: the extension's stream (the newest, if two Firefox profiles run it), its last report, and
   # the commands waiting for its answer.
 
@@ -243,11 +167,11 @@ defmodule Clawswap.ClaudeWeb do
   end
 
   def handle_call(:report, _from, s), do: {:reply, s.report, s}
-  def handle_call({:command, _op}, _from, %{listener: nil} = s), do: {:reply, {:error, @not_connected}, s}
+  def handle_call({:command, _op, _with}, _from, %{listener: nil} = s), do: {:reply, {:error, @not_connected}, s}
 
-  def handle_call({:command, op}, from, s) do
+  def handle_call({:command, op, with}, from, s) do
     id = s.next
-    send(s.listener, {:claude_command, %{id: id, op: op}})
+    send(s.listener, {:claude_command, Map.merge(with, %{id: id, op: op})})
     timer = Process.send_after(self(), {:expired, id}, @command_ms)
     {:noreply, %{s | next: id + 1, pending: Map.put(s.pending, id, {from, timer})}}
   end

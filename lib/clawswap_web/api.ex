@@ -40,8 +40,7 @@ defmodule ClawswapWeb.Api do
       POST /claude/voice                    presses Claude's mic button (starts or stops listening)
       POST /claude/send                     presses Claude's Send button
       POST /claude/clear                    empties the prompt
-      POST /claude/merge                    merges the PR of the Claude Code tab's session
-      POST /claude/screenshot               types "screenshot" into the prompt
+      POST /claude/type {"words": ...}      types the words at the end of the prompt (a words key's)
       POST /claude/focus                    brings the Claude Code tab forward, the cursor in the prompt
       POST /claude/next, /claude/previous   opens the next (or previous) thread in Claude's list
       POST /claude/orchestrator             puts the cursor in the orchestrator's prompt box (the project's own chat)
@@ -70,7 +69,7 @@ defmodule ClawswapWeb.Api do
   alias Clawswap.{Project, ProjectLog, Projects, Watcher}
 
   @project_paths ["/state", "/switch", "/pull", "/refresh", "/claude", "/walk", "/smee", "/focus", "/debug/screenshot.png"]
-  @claude_paths ["/claude/web", "/claude/voice", "/claude/send", "/claude/clear", "/claude/merge", "/claude/screenshot"] ++
+  @claude_paths ["/claude/web", "/claude/voice", "/claude/send", "/claude/clear", "/claude/type"] ++
                   ["/claude/focus", "/claude/next", "/claude/previous", "/claude/orchestrator", "/claude/threads"]
   # The Firefox extension's (firefox/): its command stream, its reports and its answers. A page may not call
   # them, but the extension may: its origin is moz-extension://<id>.
@@ -85,7 +84,7 @@ defmodule ClawswapWeb.Api do
     "/focus/events" | @claude_paths ++ @extension_paths
   ]
   # For programs on this machine, never a browser: they run a config's code, or let a device in.
-  # And the Claude Code keys': they drive Claude Code in Firefox and merge PRs.
+  # And the Claude Code keys': they drive Claude Code in Firefox.
   @machine_only [{:daemon, "/daemon/projects"}, {:daemon, "/daemon/devices"}, {:daemon, "/daemon/devices/forget"}] ++
                   for(path <- @claude_paths ++ @extension_paths, do: {:daemon, path})
   # The log's stream says something this often, so a pane that went away is noticed.
@@ -286,15 +285,21 @@ defmodule ClawswapWeb.Api do
     json(conn, 200, %{})
   end
 
+  defp post(conn, {:daemon, "/claude/type"}, body, _) do
+    with words when is_binary(words) <- body["words"], words when words != "" <- String.trim(words) do
+      claude_answer(conn, Clawswap.ClaudeWeb.type(words))
+    else
+      _ -> json(conn, 422, %{error: "No words to type"})
+    end
+  end
+
   defp post(conn, {:daemon, "/claude/" <> key}, _body, _)
-       when key in ["voice", "send", "clear", "merge", "screenshot", "focus", "next", "previous", "orchestrator", "threads"] do
+       when key in ["voice", "send", "clear", "focus", "next", "previous", "orchestrator", "threads"] do
     fun =
       %{
         "voice" => :voice,
         "send" => :submit,
         "clear" => :clear,
-        "merge" => :merge,
-        "screenshot" => :screenshot,
         "focus" => :focus,
         "next" => :next_thread,
         "previous" => :previous_thread,
@@ -302,10 +307,7 @@ defmodule ClawswapWeb.Api do
         "threads" => :threads
       }[key]
 
-    case apply(Clawswap.ClaudeWeb, fun, []) do
-      {:ok, done} -> json(conn, 200, done)
-      {:error, message} -> json(conn, 422, %{error: if(is_binary(message), do: message, else: inspect(message))})
-    end
+    claude_answer(conn, apply(Clawswap.ClaudeWeb, fun, []))
   end
 
   defp post(conn, {:project, _, "/down"}, _body, project) do
@@ -445,6 +447,10 @@ defmodule ClawswapWeb.Api do
       {:error, _} -> halt(conn)
     end
   end
+
+  # A Claude Code key's answer: 200 and what was done, or 422 and why not.
+  defp claude_answer(conn, {:ok, done}), do: json(conn, 200, done)
+  defp claude_answer(conn, {:error, message}), do: json(conn, 422, %{error: if(is_binary(message), do: message, else: inspect(message))})
 
   defp command_loop(conn) do
     receive do

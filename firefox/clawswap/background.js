@@ -34,7 +34,7 @@ async function show(tab) {
   await browser.windows.update(tab.windowId, { focused: true });
 }
 
-async function run(op) {
+async function run(op, command) {
   const { claude } = await tabs();
   if (!claude) throw new Error("No Claude Code tab in Firefox");
 
@@ -42,7 +42,6 @@ async function run(op) {
     case "voice":
     case "send":
     case "clear":
-    case "click_merge":
       return page(claude, op);
     case "focus":
       await show(claude);
@@ -57,8 +56,9 @@ async function run(op) {
     case "previous_thread":
       await show(claude);
       return page(claude, "thread", [op === "next_thread" ? 1 : -1]);
-    case "screenshot":
-      return page(claude, "type", ["screenshot"]);
+    case "type":
+      if (typeof command.words !== "string" || !command.words.trim()) throw new Error("No words to type");
+      return page(claude, "type", [command.words.trim()]);
     default:
       throw new Error("Unknown command " + op);
   }
@@ -93,11 +93,12 @@ function hello(files) {
 function connect() {
   source = new EventSource(daemon + "/claude/extension/events");
   source.onmessage = async (event) => {
-    const { id, op, files } = JSON.parse(event.data);
+    const command = JSON.parse(event.data);
+    const { id, op, files } = command;
     if (op === "hello") return hello(files);
     let answer;
     try {
-      answer = { id, ok: true, result: (await run(op)) || {} };
+      answer = { id, ok: true, result: (await run(op, command)) || {} };
     } catch (e) {
       answer = { id, ok: false, error: e.message || String(e) };
     }

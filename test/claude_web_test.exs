@@ -30,8 +30,9 @@ defmodule Clawswap.ClaudeWebUnitTest do
 
         Stream.repeatedly(fn ->
           receive do
-            {:claude_command, %{id: id, op: op}} ->
+            {:claude_command, %{id: id, op: op} = command} ->
               send(me, {:command, op})
+              if command[:words], do: send(me, {:words, command.words})
               ClaudeWeb.done(id, answer.(op))
           end
         end)
@@ -51,7 +52,7 @@ defmodule Clawswap.ClaudeWebUnitTest do
   test "passes the keys' commands to the extension and its answers back" do
     extension(fn
       "voice" -> {:ok, %{"listening" => true}}
-      "screenshot" -> {:error, "No prompt box in the Claude Code tab"}
+      "type" -> {:error, "No prompt box in the Claude Code tab"}
       _ -> {:ok, %{}}
     end)
 
@@ -71,35 +72,28 @@ defmodule Clawswap.ClaudeWebUnitTest do
     assert_received {:command, "orchestrator"}
     assert {200, _} = api(:post, "/claude/threads", %{})
     assert_received {:command, "threads"}
-    assert {422, %{"error" => "No prompt box in the Claude Code tab"}} = api(:post, "/claude/screenshot", %{})
+    assert {422, %{"error" => "No prompt box in the Claude Code tab"}} = api(:post, "/claude/type", %{words: "screenshot"})
   end
 
-  test "the extension's reports make the keys' status, with the PR a merge would merge" do
+  test "the extension's reports make the keys' status, with the PR the tab's session made" do
     ClaudeWeb.report(%{"claude" => %{"title" => "Fix", "url" => "https://claude.ai/code/session_7"}, "app" => %{"title" => "Shop"}, "listening" => true})
     view = %{branches: [%{branch: "claude/x", pr: %{number: 4, title: "X", claude: "https://claude.ai/code/session_7"}}]}
 
     assert %{listening: true, app: %{"title" => "Shop"}, pr: %{number: 4, project: "p"}} = ClaudeWeb.status(ClaudeWeb, views: [{%{id: "p"}, view}])
   end
 
-  test "merge merges the PR whose link names the tab's session, else asks the page to press Merge" do
-    extension(fn "click_merge" -> {:ok, %{"clicked" => "Merge pull request"}} end)
-    ClaudeWeb.report(%{"claude" => %{"url" => "https://claude.ai/code/session_abc123"}})
-    view = %{branches: [%{branch: "claude/x", pr: %{number: 7, title: "X", claude: "https://claude.ai/code/session_abc123"}}]}
-    me = self()
+  test "a words key's words go to the extension to type, and none is turned down" do
+    extension(fn "type" -> {:ok, %{"typed" => "merge"}} end)
+    assert {:ok, %{"typed" => "merge"}} = ClaudeWeb.type("merge")
+    assert_received {:command, "type"}
+    assert_received {:words, "merge"}
+    assert {200, %{"typed" => "merge"}} = api(:post, "/claude/type", %{words: " merge it "})
+    assert_received {:command, "type"}
+    assert_received {:words, "merge it"}
 
-    request = fn :put, url, _headers, body ->
-      send(me, {:put, url, JSON.decode!(body)})
-      {:ok, 200, [], ~s({"merged": true})}
-    end
-
-    assert {:ok, %{merged: 7, method: "squash"}} =
-             ClaudeWeb.merge(ClaudeWeb, views: [{%{id: "p", root: "/x"}, view}], request: request, token: "t", repo: "me/x")
-
-    assert_received {:put, "https://api.github.com/repos/me/x/pulls/7/merge", %{"merge_method" => "squash"}}
-    refute_received {:command, "click_merge"}
-
-    assert {:ok, %{"clicked" => "Merge pull request"}} = ClaudeWeb.merge(ClaudeWeb, views: [])
-    assert_received {:command, "click_merge"}
+    assert {422, %{"error" => "No words to type"}} = api(:post, "/claude/type", %{})
+    assert {422, %{"error" => "No words to type"}} = api(:post, "/claude/type", %{words: "  "})
+    refute_received {:command, "type"}
   end
 
   test "the extension's paths take its moz-extension origin, and no page's" do
@@ -136,22 +130,5 @@ defmodule Clawswap.ClaudeWebUnitTest do
     assert ClaudeWeb.same_session?("https://claude.ai/code/project/chan_1?thread=cmsg_9Xy", "https://claude.ai/code/project/chan_1?thread=cmsg_9Xy&x=1")
     refute ClaudeWeb.same_session?("https://claude.ai/code/session_01AbC", "https://claude.ai/code/session_01AbD")
     refute ClaudeWeb.same_session?("https://claude.ai/code/session_1", nil)
-  end
-
-  test "merges with the first method the repo allows, and says why GitHub wouldn't" do
-    pr = %{project: %{id: "p", root: "/x"}, number: 4}
-    me = self()
-
-    request = fn :put, _url, _headers, body ->
-      method = JSON.decode!(body)["merge_method"]
-      send(me, {:tried, method})
-      if method == "merge", do: {:ok, 200, [], "{}"}, else: {:ok, 405, [], ~s({"message": "Squash merges are not allowed on this repository."})}
-    end
-
-    assert {:ok, %{merged: 4, method: "merge"}} = ClaudeWeb.merge_pr(pr, request: request, token: "t", repo: "me/x")
-    assert_received {:tried, "squash"}
-
-    blocked = fn :put, _, _, _ -> {:ok, 405, [], ~s({"message": "Pull Request is not mergeable"})} end
-    assert {:error, "#4: Pull Request is not mergeable"} = ClaudeWeb.merge_pr(pr, request: blocked, token: "t", repo: "me/x")
   end
 end

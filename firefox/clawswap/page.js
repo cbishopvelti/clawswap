@@ -122,7 +122,7 @@
   };
 
   // Types `words` at the end of the prompt (after a space, if the prompt has text), as if you had: the
-  // Screenshot key types "screenshot", and Claude takes it from there.
+  // words key types its words ("merge", "screenshot", …), and Claude takes it from there.
   const type = async (words) => {
     await focus();
     const box = prompt();
@@ -137,13 +137,6 @@
       box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: insert }));
     }
     return { typed: words };
-  };
-
-  const click_merge = async () => {
-    const button = buttons().find((b) => /^merge\b/i.test(label(b)));
-    if (!button) throw new Error("No PR found for this session, and the page shows no Merge button");
-    button.click();
-    return { clicked: label(button) };
   };
 
   // Puts the cursor at the end of a prompt box.
@@ -275,7 +268,7 @@
     return { threads: true };
   };
 
-  window.clawswapPage = { voice, send, clear, type, click_merge, focus, thread, orchestrator, threads_panel, listening: async () => listening() };
+  window.clawswapPage = { voice, send, clear, type, focus, thread, orchestrator, threads_panel, listening: async () => listening() };
 
   if (typeof browser !== "undefined" && browser.runtime && browser.runtime.onMessage) {
     browser.runtime.onMessage.addListener((message) => {
