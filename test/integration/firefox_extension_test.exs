@@ -18,15 +18,20 @@ defmodule Clawswap.FirefoxExtensionTest do
     File.write!(Path.join(dir, "code/session_abc123.html"), ClaudeStandIn.html())
     File.write!(Path.join(dir, "app.html"), "<!doctype html><title>The app</title><body style='background:#c33'><h1>The app</h1>")
 
+    # The pages, over http: newer Firefox won't let an extension into a file: tab.
+    pages = free_port()
+    start_supervised!({Bandit, plug: {Plug.Static, at: "/", from: dir}, ip: {127, 0, 0, 1}, port: pages, startup_log: false}, id: :pages)
+    site = "http://127.0.0.1:#{pages}"
+
     # The daemon's API, with the extension's go-between.
     start_supervised!(ClaudeWeb)
     daemon = free_port()
-    start_supervised!({Bandit, plug: ClawswapWeb.Api, ip: {127, 0, 0, 1}, port: daemon, startup_log: false})
+    start_supervised!({Bandit, plug: ClawswapWeb.Api, ip: {127, 0, 0, 1}, port: daemon, startup_log: false}, id: :daemon)
 
     # A copy of the extension, with a config.json that points it at this daemon and the stand-in page.
     extension = Path.join(dir, "extension")
     File.cp_r!(@extension, extension)
-    File.write!(Path.join(extension, "config.json"), JSON.encode!(%{daemon: "http://127.0.0.1:#{daemon}", claude: "file://#{dir}/code/"}))
+    File.write!(Path.join(extension, "config.json"), JSON.encode!(%{daemon: "http://127.0.0.1:#{daemon}", claude: "#{site}/code/"}))
 
     profile = Path.join(dir, "profile")
     marionette = free_port()
@@ -65,8 +70,8 @@ defmodule Clawswap.FirefoxExtensionTest do
     bidi = Bidi.connect(port)
 
     # The app first, then Claude Code: Claude's is the tab used last.
-    _app = tab(bidi, "file://#{dir}/app.html")
-    claude = tab(bidi, "file://#{dir}/code/session_abc123.html")
+    _app = tab(bidi, "#{site}/app.html")
+    claude = tab(bidi, "#{site}/code/session_abc123.html")
     ready = fn -> match?(%{claude: %{"url" => _}, app: %{"title" => "The app"}}, ClaudeWeb.status(ClaudeWeb, views: [])) end
 
     unless Enum.any?(1..300, fn _ -> ready.() || (Process.sleep(100) && false) end) do
