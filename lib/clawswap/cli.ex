@@ -870,11 +870,29 @@ defmodule Clawswap.CLI do
   defp compile_clawswap do
     tool = Path.expand("../..", __DIR__)
     build = Mix.Project.build_path()
-    File.rm_rf!(Path.join(build, "lib/clawswap/priv/static/hologram"))
-    File.rm_rf!(Path.join(build, "lib/hologram/priv/tmp"))
+    clear_dir(Path.join(build, "lib/clawswap/priv/static/hologram"))
+    clear_dir(Path.join(build, "lib/hologram/priv/tmp"))
     File.rm(Path.join(build, "lib/hologram/priv/" <> Hologram.Reflection.compile_inputs_dump_file_name()))
     {_, status} = System.cmd("mix", ["compile", "--force"], cd: tool, env: own_env(), into: IO.stream(), stderr_to_stdout: true)
     status == 0
+  end
+
+  # Takes a build folder away, even while the running daemon writes into it. The daemon's code reloader
+  # recompiles Hologram's pages when a pull changes the files, and File.rm_rf! of a folder it's writing in
+  # fails ("file already exists": a file came in after the folder was emptied), so the self-update stopped
+  # at "Compiling clawswap". Renaming it aside is one step; the old copy, and any an earlier reload left,
+  # are then removed as far as they can be.
+  defp clear_dir(dir) do
+    aside = "#{dir}.old-#{System.unique_integer([:positive])}"
+
+    case File.rename(dir, aside) do
+      :ok -> :ok
+      {:error, :enoent} -> :ok
+      {:error, reason} -> raise File.RenameError, source: dir, destination: aside, reason: reason, action: "move aside"
+    end
+
+    for old <- Path.wildcard(dir <> ".old-*"), do: File.rm_rf(old)
+    :ok
   end
 
   # The environment for running mix in clawswap's own checkout with the Elixir this runs on.
