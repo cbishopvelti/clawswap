@@ -183,6 +183,22 @@ defmodule Clawswap.ClaudeWebPageTest do
     assert call(tab, "voice") == %{"listening" => true}
     assert js(tab, "document.getElementById('chat-mic').getAttribute('aria-label')") == "Stop dictation"
 
+    # Pressed again, it goes back to the open thread's box, and then to the orchestrator's again. It goes by
+    # the box the keys act on, so it's the same after the window has lost the focus.
+    js(tab, "document.activeElement.blur()")
+    assert call(tab, "orchestrator") == %{"orchestrator" => false}
+    assert js(tab, "document.activeElement.id") == "prompt"
+    assert call(tab, "type", ["here"]) == %{"typed" => "here"}
+    assert js(tab, "document.getElementById('prompt').innerText.trim()") == "here"
+    assert call(tab, "orchestrator") == %{"orchestrator" => true}
+    assert js(tab, "document.activeElement.id") == "chat-prompt"
+
+    # With one prompt box only, it stays there.
+    js(tab, "document.getElementById('thread-composer').remove()")
+    assert call(tab, "orchestrator") == %{"orchestrator" => true}
+    assert call(tab, "orchestrator") == %{"orchestrator" => true}
+    assert js(tab, "document.activeElement.id") == "chat-prompt"
+
     # Not in a project.
     assert {:error, "Error: This Claude Code tab isn't in a project" <> _} = try_call(open(c, "code/session_abc123.html"), "orchestrator")
   end

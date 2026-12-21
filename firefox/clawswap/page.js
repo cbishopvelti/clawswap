@@ -219,14 +219,17 @@
 
   // Puts the cursor in the orchestrator's prompt box (the project chat's, where the project's threads
   // start), so the keys that follow act there: on a project's page it's the first prompt box, before the
-  // open thread's. Nothing is opened or closed.
+  // open thread's. Pressed again, with the cursor there already, it goes back to the open thread's box
+  // (the last one), when there is one. Nothing is opened or closed.
   const orchestrator = async () => {
     if (!projectHome()) throw new Error("This Claude Code tab isn't in a project");
-    const box = [...document.querySelectorAll(BOX)].find(visible);
-    if (!box) throw new Error("No prompt box in the Claude Code tab");
+    const all = [...document.querySelectorAll(BOX)].filter(visible);
+    if (all.length === 0) throw new Error("No prompt box in the Claude Code tab");
+    const back = all.length > 1 && prompt() === all[0];
+    const box = back ? all[all.length - 1] : all[0];
     focusBox(box);
     lastBox = box;
-    return { orchestrator: true };
+    return { orchestrator: !back };
   };
 
   window.clawswapPage = { voice, send, clear, type, click_merge, focus, thread, orchestrator, listening: async () => listening() };
