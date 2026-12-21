@@ -408,7 +408,8 @@ defmodule Clawswap.Firefox do
     with :ok <- result, do: {:ok, copy}
   end
 
-  defp downloads_dir do
+  @doc "The Downloads folder: `xdg-user-dir DOWNLOAD`, else `~/Downloads`."
+  def downloads_dir do
     with exe when is_binary(exe) <- System.find_executable("xdg-user-dir"),
          {dir, 0} <- System.cmd(exe, ["DOWNLOAD"]),
          dir = String.trim(dir),
