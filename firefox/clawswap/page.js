@@ -245,27 +245,57 @@
   // does both).
   const SIDE = /\bside (panel|pane)\b/i;
   const sideButton = (verb) => buttons().find((b) => SIDE.test(label(b)) && verb.test(label(b)));
-  const threadsTab = () => [...document.querySelectorAll('[role="tab"]')].find((t) => visible(t) && /^threads\b/i.test(label(t)));
+  // Its label starts with an icon glyph ("\ue18c Threads"), so the word is matched on its own.
+  const threadsTab = () =>
+    [...document.querySelectorAll('[role="tab"]')].find((t) => visible(t) && (/tabthreads$/.test(t.id) || /^[^A-Za-z]*threads\b/i.test(label(t))));
 
-  // Opens the threads tab, or closes it when it's the one showing: the side panel is hidden when its
-  // Threads tab is up, and otherwise shown (if it was hidden) with that tab picked.
+  // Shows the project's list of threads in Claude's side panel: shows the panel if it's hidden, picks its
+  // Threads tab, and, when that tab has a thread open, goes back to the list ("Back to Threads"),
+  // remembering the thread. Pressed again with the list showing, it opens that thread again; with none
+  // to go back to, it hides the panel. { threads: true } when the list ends up showing.
+  const FROM = "clawswapThreadsFrom";
+  const listShowing = () => {
+    const list = document.querySelector('[data-overview-tab="threads"]');
+    return panelRows().length > 0 || !!(list && visible(list));
+  };
+  const backToThreads = () => [...document.querySelectorAll('[aria-label="Back to Threads"]')].find(visible);
   const threads_panel = async () => {
-    const tab = threadsTab();
-    const hide = sideButton(/\b(hide|close|collapse)\b/i);
-    if (tab && hide && tab.getAttribute("aria-selected") === "true") {
-      hide.click();
-      await until(() => !threadsTab(), 2000);
+    if (threadsTab() && threadsTab().getAttribute("aria-selected") === "true" && listShowing()) {
+      const from = sessionStorage.getItem(FROM);
+      sessionStorage.removeItem(FROM);
+      const row = from && panelRows().find((r) => r.ids.has(from));
+      if (row) {
+        row.el.click();
+        return { threads: false, thread: label(row.el).split("\n")[0].trim() };
+      }
+      const hide = sideButton(/\b(hide|close|collapse)\b/i);
+      if (hide) {
+        hide.click();
+        await until(() => !threadsTab(), 2000);
+      }
       return { threads: false };
     }
-    if (!tab) {
+
+    if (!threadsTab()) {
       const show = sideButton(/\b(show|open)\b/i);
       if (show) show.click();
       else document.body.dispatchEvent(new KeyboardEvent("keydown", { key: ".", code: "Period", ctrlKey: true, bubbles: true, cancelable: true }));
       if (!(await until(() => !!threadsTab(), 2000))) throw new Error("Couldn't open the side panel in the Claude Code tab");
     }
-    const now = threadsTab();
-    if (now.getAttribute("aria-selected") !== "true") now.click();
-    return { threads: true };
+    const tab = threadsTab();
+    if (tab.getAttribute("aria-selected") !== "true") {
+      tab.click();
+      await until(() => threadsTab() && threadsTab().getAttribute("aria-selected") === "true", 2000);
+    }
+    await until(() => listShowing() || !!backToThreads(), 1500);
+    const back = backToThreads();
+    if (back && !listShowing()) {
+      const open = (location.href.match(/[?&]thread=(cmsg_[A-Za-z0-9]+)/) || [])[1];
+      if (open) sessionStorage.setItem(FROM, open);
+      back.click();
+      await until(listShowing, 2000);
+    }
+    return { threads: listShowing() };
   };
 
   window.clawswapPage = { voice, send, clear, type, focus, thread, orchestrator, threads_panel, listening: async () => listening() };

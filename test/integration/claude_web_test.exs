@@ -252,52 +252,71 @@ defmodule Clawswap.ClaudeWebPageTest do
     assert {:error, "Error: This Claude Code tab isn't in a project" <> _} = try_call(open(c, "code/session_abc123.html"), "orchestrator")
   end
 
-  test "threads_panel closes the side panel when its Threads tab is up, and otherwise opens that tab", c do
-    # Claude's side panel, roughly: a Threads and a Context tab and a button that hides it; hidden, the
-    # page's header has a button that shows it.
+  test "threads_panel shows the project's list of threads, and pressed again goes back to the thread", c do
+    # Claude's side panel, roughly: Threads and Context tabs and a button that hides it (hidden, the page's
+    # header has one that shows it, and Ctrl+. toggles it). Its Threads tab shows the open thread, with a
+    # "Back to Threads" button, or the list of the project's threads; opening a row opens that thread.
     page = """
     <!doctype html>
     <button id="show" aria-label="Show side panel" style="display:none">▯</button>
-    <div id="pane" role="region" aria-label="A thread">
+    <div id="pane" role="region" aria-label="A thread" data-pane-root>
       <div role="tablist" aria-label="Side panel tabs">
-        <div role="tab" id="tab-threads" aria-selected="true">Threads</div>
+        <div role="tab" id="tab-threads" aria-selected="true">&#xe18c; Threads</div>
         <div role="tab" id="tab-context" aria-selected="false">Context</div>
       </div>
-      <button aria-label="Expand">⤢</button>
       <button id="hide" aria-label="Hide side panel" aria-keyshortcuts="Control+.">×</button>
+      <div id="threads-view">
+        <div id="open-thread"><button aria-label="Back to Threads" onclick="showList()">‹</button>the open thread</div>
+        <div id="list" role="group" data-overview-tab="threads" style="display:none">
+          <h4>Working 1</h4>
+          <div data-testid="overview-thread-row" data-home-card="cmsg_1"><a data-home-title="true" href="#" onclick="openThread('cmsg_1'); return false">Thread one</a></div>
+          <div data-testid="overview-thread-row" data-home-card="cmsg_2"><a data-home-title="true" href="#" onclick="openThread('cmsg_2'); return false">Thread two</a></div>
+        </div>
+      </div>
+      <div id="context-view" style="display:none">context</div>
     </div>
     <script>
-    const pane = document.getElementById("pane"), show = document.getElementById("show");
-    const set = (open) => { pane.style.display = open ? "" : "none"; show.style.display = open ? "none" : ""; };
-    document.getElementById("hide").onclick = () => set(false);
-    show.onclick = () => set(true);
+    const $ = (id) => document.getElementById(id);
+    const set = (open) => { $("pane").style.display = open ? "" : "none"; $("show").style.display = open ? "none" : ""; };
+    function showList() { $("open-thread").style.display = "none"; $("list").style.display = ""; history.replaceState(null, "", "?"); }
+    function openThread(id) { $("open-thread").style.display = ""; $("list").style.display = "none"; history.replaceState(null, "", "?thread=" + id); }
+    $("hide").onclick = () => set(false);
+    $("show").onclick = () => set(true);
     for (const tab of document.querySelectorAll("[role=tab]"))
-      tab.onclick = () => document.querySelectorAll("[role=tab]").forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
-    // Claude's shortcut for the panel, for a page with no button to show it.
-    document.addEventListener("keydown", (e) => e.ctrlKey && e.key === "." && set(pane.style.display === "none"));
+      tab.onclick = () => {
+        document.querySelectorAll("[role=tab]").forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
+        $("threads-view").style.display = tab.id === "tab-threads" ? "" : "none";
+        $("context-view").style.display = tab.id === "tab-threads" ? "none" : "";
+      };
+    document.addEventListener("keydown", (e) => e.ctrlKey && e.key === "." && set($("pane").style.display === "none"));
     </script>
     """
 
     File.write!(Path.join(c.dir, "panel.html"), page)
-    tab = open(c, "panel.html")
+    tab = open(c, "panel.html?thread=cmsg_2")
+    js(tab, "history.replaceState(null, '', '?thread=cmsg_2'); true")
     shown = "document.getElementById('pane').getClientRects().length > 0"
+    list = "document.getElementById('list').getClientRects().length > 0"
 
+    # A thread open: it goes back to the list; again, it opens that thread again.
+    assert call(tab, "threads_panel") == %{"threads" => true}
+    assert js(tab, list)
+    assert call(tab, "threads_panel") == %{"threads" => false, "thread" => "Thread two"}
+    assert js(tab, "location.search") == "?thread=cmsg_2"
+    refute js(tab, list)
+
+    # The list showing with no thread to go back to: it hides the panel; again, it shows it with the list.
+    assert call(tab, "threads_panel") == %{"threads" => true}
+    js(tab, "sessionStorage.clear(); true")
     assert call(tab, "threads_panel") == %{"threads" => false}
     refute js(tab, shown)
     assert call(tab, "threads_panel") == %{"threads" => true}
-    assert js(tab, shown)
+    assert js(tab, shown) and js(tab, list)
 
-    # With another tab up, it picks the Threads tab rather than hide the panel.
-    js(tab, "document.getElementById('tab-context').click()")
+    # With another tab up, it picks the Threads tab; hidden with no button to show it, Ctrl+. brings it back.
+    js(tab, "document.getElementById('tab-context').click(); document.getElementById('hide').click(); document.getElementById('show').remove(); true")
     assert call(tab, "threads_panel") == %{"threads" => true}
-    assert js(tab, shown)
-    assert js(tab, "document.getElementById('tab-threads').getAttribute('aria-selected')") == "true"
-
-    # Hidden with another tab up, it comes back on the Threads tab; and with no button to show it, by the
-    # panel's shortcut.
-    js(tab, "document.getElementById('tab-context').click(); document.getElementById('hide').click(); document.getElementById('show').remove()")
-    assert call(tab, "threads_panel") == %{"threads" => true}
-    assert js(tab, shown)
+    assert js(tab, shown) and js(tab, list)
     assert js(tab, "document.getElementById('tab-threads').getAttribute('aria-selected')") == "true"
 
     # A page with no side panel says so.

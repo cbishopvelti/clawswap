@@ -11,7 +11,7 @@ defmodule Clawswap.Deck do
   setting: "merge", "screenshot", …) into the prompt, and Claude takes it from there, "Claude focus" brings the
   Claude Code tab forward with the cursor in the prompt, and "Claude next thread" / "Claude previous
   thread" move through Claude's thread list, and "Claude orchestrator" puts the cursor in the orchestrator's
-  prompt box (the project's own chat), and "Claude threads" opens and closes Claude's threads tab. They follow no project: they serve the Claude Code tab.
+  prompt box (the project's own chat), and "Claude threads" shows the project's list of threads (pressed again, the thread again). They follow no project: they serve the Claude Code tab.
 
   Each key follows the daemon's selected project, or is pinned to one by its `project` setting (the
   project's id, /p/<id>). Keys on the same project share its list. A key can name another daemon's URL

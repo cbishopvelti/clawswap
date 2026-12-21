@@ -72,7 +72,10 @@ defmodule Clawswap.ClaudeWeb do
   @doc "Puts the cursor in the orchestrator's prompt box (the project's own chat) in the Claude Code tab."
   def orchestrator(server \\ __MODULE__), do: command(server, "orchestrator")
 
-  @doc "Opens Claude's threads tab (the side panel beside the orchestrator's chat), or closes it when it's open."
+  @doc """
+  Shows the project's list of threads in Claude's side panel (beside the orchestrator's chat), going back
+  from the open thread to it; pressed again, opens that thread again, or hides the panel with none.
+  """
   def threads(server \\ __MODULE__), do: command(server, "threads")
 
   @doc "Opens the next thread down Claude's thread list."
