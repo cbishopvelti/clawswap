@@ -540,10 +540,8 @@ defmodule Clawswap.CLI do
 
       :none ->
         log = daemon_log(project.port)
-        IO.puts("Starting the clawswap daemon on port #{project.port} (its log: #{log})")
-        start_daemon(project.port, log)
 
-        unless wait_for_daemon(project.port, 240),
+        unless start_daemon_once(project.port, log),
           do: fail("The clawswap daemon didn't start on port #{project.port}; see #{log}")
     end
   end
@@ -552,6 +550,17 @@ defmodule Clawswap.CLI do
   def daemon_log(port) do
     state = System.get_env("XDG_STATE_HOME") || Path.expand("~/.local/state")
     Path.join([state, "clawswap", "daemon-#{port}.log"])
+  end
+
+  # Starts the daemon and waits for it, unless another clawswap (a session's pane, or reload) is starting it
+  # already, when it only waits: see Clawswap.DaemonStart. Answers whether it came up.
+  defp start_daemon_once(port, log) do
+    start = fn ->
+      IO.puts("Starting the clawswap daemon on port #{port} (its log: #{log})")
+      start_daemon(port, log)
+    end
+
+    Clawswap.DaemonStart.once(log <> ".starting", start, fn -> wait_for_daemon(port, 240) end)
   end
 
   defp start_daemon(port, log) do
@@ -774,9 +783,7 @@ defmodule Clawswap.CLI do
       IO.puts("The clawswap daemon is running again on port #{port} (a session's clawswap pane started it)")
     else
       log = daemon_log(port)
-      IO.puts("Starting the clawswap daemon on port #{port} (its log: #{log})")
-      start_daemon(port, log)
-      unless wait_for_daemon(port, 240), do: fail("The clawswap daemon didn't start on port #{port}; see #{log}")
+      unless start_daemon_once(port, log), do: fail("The clawswap daemon didn't start on port #{port}; see #{log}")
       IO.puts("The clawswap daemon is running on port #{port}")
     end
 
