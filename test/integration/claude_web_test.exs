@@ -222,6 +222,58 @@ defmodule Clawswap.ClaudeWebPageTest do
     assert {:error, "Error: This Claude Code tab isn't in a project" <> _} = try_call(open(c, "code/session_abc123.html"), "orchestrator")
   end
 
+  test "threads_panel closes the side panel when its Threads tab is up, and otherwise opens that tab", c do
+    # Claude's side panel, roughly: a Threads and a Context tab and a button that hides it; hidden, the
+    # page's header has a button that shows it.
+    page = """
+    <!doctype html>
+    <button id="show" aria-label="Show side panel" style="display:none">▯</button>
+    <div id="pane" role="region" aria-label="A thread">
+      <div role="tablist" aria-label="Side panel tabs">
+        <div role="tab" id="tab-threads" aria-selected="true">Threads</div>
+        <div role="tab" id="tab-context" aria-selected="false">Context</div>
+      </div>
+      <button aria-label="Expand">⤢</button>
+      <button id="hide" aria-label="Hide side panel" aria-keyshortcuts="Control+.">×</button>
+    </div>
+    <script>
+    const pane = document.getElementById("pane"), show = document.getElementById("show");
+    const set = (open) => { pane.style.display = open ? "" : "none"; show.style.display = open ? "none" : ""; };
+    document.getElementById("hide").onclick = () => set(false);
+    show.onclick = () => set(true);
+    for (const tab of document.querySelectorAll("[role=tab]"))
+      tab.onclick = () => document.querySelectorAll("[role=tab]").forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
+    // Claude's shortcut for the panel, for a page with no button to show it.
+    document.addEventListener("keydown", (e) => e.ctrlKey && e.key === "." && set(pane.style.display === "none"));
+    </script>
+    """
+
+    File.write!(Path.join(c.dir, "panel.html"), page)
+    tab = open(c, "panel.html")
+    shown = "document.getElementById('pane').getClientRects().length > 0"
+
+    assert call(tab, "threads_panel") == %{"threads" => false}
+    refute js(tab, shown)
+    assert call(tab, "threads_panel") == %{"threads" => true}
+    assert js(tab, shown)
+
+    # With another tab up, it picks the Threads tab rather than hide the panel.
+    js(tab, "document.getElementById('tab-context').click()")
+    assert call(tab, "threads_panel") == %{"threads" => true}
+    assert js(tab, shown)
+    assert js(tab, "document.getElementById('tab-threads').getAttribute('aria-selected')") == "true"
+
+    # Hidden with another tab up, it comes back on the Threads tab; and with no button to show it, by the
+    # panel's shortcut.
+    js(tab, "document.getElementById('tab-context').click(); document.getElementById('hide').click(); document.getElementById('show').remove()")
+    assert call(tab, "threads_panel") == %{"threads" => true}
+    assert js(tab, shown)
+    assert js(tab, "document.getElementById('tab-threads').getAttribute('aria-selected')") == "true"
+
+    # A page with no side panel says so.
+    assert {:error, "Error: Couldn't open the side panel" <> _} = try_call(open(c, "nomic.html"), "threads_panel")
+  end
+
   test "says when the page has no mic or Merge button", c do
     tab = open(c, "nomic.html")
     assert {:error, "Error: No mic button in the Claude Code tab" <> _} = try_call(tab, "voice")

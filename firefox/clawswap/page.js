@@ -224,7 +224,35 @@
     return { orchestrator: !back };
   };
 
-  window.clawswapPage = { voice, send, clear, type, click_merge, focus, thread, orchestrator, listening: async () => listening() };
+  // Claude's side panel, beside the orchestrator's chat: it has a Threads tab (the project's threads, or
+  // the open one) and others, a button that hides it, and, once hidden, one that shows it again (Ctrl+.
+  // does both).
+  const SIDE = /\bside (panel|pane)\b/i;
+  const sideButton = (verb) => buttons().find((b) => SIDE.test(label(b)) && verb.test(label(b)));
+  const threadsTab = () => [...document.querySelectorAll('[role="tab"]')].find((t) => visible(t) && /^threads\b/i.test(label(t)));
+
+  // Opens the threads tab, or closes it when it's the one showing: the side panel is hidden when its
+  // Threads tab is up, and otherwise shown (if it was hidden) with that tab picked.
+  const threads_panel = async () => {
+    const tab = threadsTab();
+    const hide = sideButton(/\b(hide|close|collapse)\b/i);
+    if (tab && hide && tab.getAttribute("aria-selected") === "true") {
+      hide.click();
+      await until(() => !threadsTab(), 2000);
+      return { threads: false };
+    }
+    if (!tab) {
+      const show = sideButton(/\b(show|open)\b/i);
+      if (show) show.click();
+      else document.body.dispatchEvent(new KeyboardEvent("keydown", { key: ".", code: "Period", ctrlKey: true, bubbles: true, cancelable: true }));
+      if (!(await until(() => !!threadsTab(), 2000))) throw new Error("Couldn't open the side panel in the Claude Code tab");
+    }
+    const now = threadsTab();
+    if (now.getAttribute("aria-selected") !== "true") now.click();
+    return { threads: true };
+  };
+
+  window.clawswapPage = { voice, send, clear, type, click_merge, focus, thread, orchestrator, threads_panel, listening: async () => listening() };
 
   if (typeof browser !== "undefined" && browser.runtime && browser.runtime.onMessage) {
     browser.runtime.onMessage.addListener((message) => {

@@ -45,6 +45,7 @@ defmodule ClawswapWeb.Api do
       POST /claude/focus                    brings the Claude Code tab forward, the cursor in the prompt
       POST /claude/next, /claude/previous   opens the next (or previous) thread in Claude's list
       POST /claude/orchestrator             puts the cursor in the orchestrator's prompt box (the project's own chat)
+      POST /claude/threads                  opens Claude's threads tab, or closes it when it's open
                                             (each 200 with what it did, or 422 {"error"}; this machine only)
       GET  /claude/extension/events         for the Firefox extension: the keys' commands, as Server-Sent
                                             Events ({id, op})
@@ -70,7 +71,7 @@ defmodule ClawswapWeb.Api do
 
   @project_paths ["/state", "/switch", "/pull", "/refresh", "/claude", "/walk", "/smee", "/focus", "/debug/screenshot.png"]
   @claude_paths ["/claude/web", "/claude/voice", "/claude/send", "/claude/clear", "/claude/merge", "/claude/screenshot"] ++
-                  ["/claude/focus", "/claude/next", "/claude/previous", "/claude/orchestrator"]
+                  ["/claude/focus", "/claude/next", "/claude/previous", "/claude/orchestrator", "/claude/threads"]
   # The Firefox extension's (firefox/): its command stream, its reports and its answers. A page may not call
   # them, but the extension may: its origin is moz-extension://<id>.
   @extension_paths ["/claude/extension/events", "/claude/extension/report", "/claude/extension/done"]
@@ -286,7 +287,7 @@ defmodule ClawswapWeb.Api do
   end
 
   defp post(conn, {:daemon, "/claude/" <> key}, _body, _)
-       when key in ["voice", "send", "clear", "merge", "screenshot", "focus", "next", "previous", "orchestrator"] do
+       when key in ["voice", "send", "clear", "merge", "screenshot", "focus", "next", "previous", "orchestrator", "threads"] do
     fun =
       %{
         "voice" => :voice,
@@ -297,7 +298,8 @@ defmodule ClawswapWeb.Api do
         "focus" => :focus,
         "next" => :next_thread,
         "previous" => :previous_thread,
-        "orchestrator" => :orchestrator
+        "orchestrator" => :orchestrator,
+        "threads" => :threads
       }[key]
 
     case apply(Clawswap.ClaudeWeb, fun, []) do

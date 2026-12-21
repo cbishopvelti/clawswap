@@ -228,6 +228,22 @@
       ],
       "SupportedInMultiActions": false,
       "PropertyInspectorPath": "pi/claude.html"
+    },
+    {
+      "UUID": "dev.clawswap.threads",
+      "Name": "Claude threads",
+      "Tooltip": "Opens and closes the threads tab in the Claude Code tab in Firefox (needs clawswap up and clawswap's Firefox extension)",
+      "Icon": "icons/threads",
+      "States": [
+        {
+          "Image": "icons/threads"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "pi/claude.html"
     }
   ],
   "CodePathLin": "bin/plugin",
