@@ -43,15 +43,16 @@ defmodule Clawswap.OpenDeck do
 
   @doc """
   How OpenDeck is started here, as a shell command: `CLAWSWAP_OPENDECK_CMD`, else the Flatpak's
-  `flatpak run`, else `opendeck` on the PATH. nil when there's no OpenDeck to start.
+  `flatpak run`, else `opendeck` on the PATH. nil when there's no OpenDeck to start. The last two pass
+  OpenDeck's `--hide`, so it starts in the tray and its window doesn't come to the front.
   """
   def start_command(env \\ System.get_env(), flatpak? \\ nil, find \\ &System.find_executable/1) do
     flatpak? = if flatpak? == nil, do: flatpak?(env), else: flatpak?
 
     cond do
       present(env["CLAWSWAP_OPENDECK_CMD"]) -> env["CLAWSWAP_OPENDECK_CMD"]
-      flatpak? and find.("flatpak") -> "flatpak run #{@flatpak}"
-      find.("opendeck") -> "opendeck"
+      flatpak? and find.("flatpak") -> "flatpak run #{@flatpak} --hide"
+      find.("opendeck") -> "opendeck --hide"
       true -> nil
     end
   end

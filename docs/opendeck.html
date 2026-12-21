@@ -55,7 +55,9 @@ copy, since OpenDeck doesn't reliably follow a symlink there, so run it again af
 OpenDeck, then recompiles clawswap and restarts the daemon. It finds the Flatpak (<code>flatpak run</code>) or an
 <code>opendeck</code> on your <code>PATH</code>; set <code>CLAWSWAP_OPENDECK_CMD</code> to the command that starts OpenDeck
 otherwise (an AppImage's path, say), and <code>CLAWSWAP_OPENDECK_PLUGINS</code> to its plugins folder if it's somewhere
-else. Without an OpenDeck it just recompiles and restarts the daemon.</p>
+else. It starts OpenDeck with <code>--hide</code>, so it comes up in the tray rather than in front of your work
+(<code>self-update</code> runs a reload too); open it from the tray icon. Without an OpenDeck it just recompiles and
+restarts the daemon.</p>
 <h3 id="project-plugins">Your project's own plugins: <code>opendeck_plugins</code></h3>
 <p>A project with an OpenDeck plugin of its own lists it in its config, and clawswap keeps it installed:</p>
 <pre><code>opendeck_plugins: ["streamdeck/dev.myapp.sdPlugin"]</code></pre>
