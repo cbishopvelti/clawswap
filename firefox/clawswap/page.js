@@ -170,13 +170,24 @@
   };
 
   // Claude's list of threads, in the order they show, as { el: what to click, ids, marked }. In a project,
-  // the project's own threads: the orchestrator's chat has a line for each thread it started
-  // (data-testid="project-thread-line", data-thread-root="cmsg_…"), whose name is a button that opens the
-  // thread in the side pane; the open one's is aria-current. Claude's side menu lists sessions and other
-  // projects, not these. Elsewhere, the side menu's sessions (links).
+  // the Threads panel's list: rows (data-testid="overview-thread-row", data-home-card="cmsg_…") under
+  // headings such as Working and Resolved, top to bottom, each with its title link
+  // (a[data-home-title]). That list is only on the page while the panel shows it, not while it shows a
+  // thread (see thread()). Without it, the orchestrator's chat's line for each thread it started
+  // (data-testid="project-thread-line", data-thread-root="cmsg_…"), whose name is a button. Outside a
+  // project, the side menu's sessions (links).
   const ids = (url) => new Set(url.match(/\b(?:session|cmsg)_[A-Za-z0-9]+/g) || []);
   const projectHome = () => (location.href.match(/^(.*\/code\/project\/[^/?#]+)/) || [])[1];
+  const panelRows = () => {
+    const seen = new Set();
+    return [...document.querySelectorAll('[data-testid="overview-thread-row"][data-home-card]')]
+      .filter((row) => visible(row) && !seen.has(row.dataset.homeCard) && seen.add(row.dataset.homeCard))
+      .map((row) => ({ el: row.querySelector("a[data-home-title]") || row.querySelector("a[href]") || row, ids: new Set([row.dataset.homeCard]), marked: false }));
+  };
   const threads = () => {
+    const rows = panelRows();
+    if (rows.length > 0) return rows;
+
     const seen = new Set();
     const lines = [...document.querySelectorAll('[data-testid="project-thread-line"][data-thread-root]')]
       .filter((line) => visible(line) && !seen.has(line.dataset.threadRoot) && seen.add(line.dataset.threadRoot))
@@ -190,20 +201,32 @@
       .filter((a) => visible(a) && /\/code\/(session_\w+|project\/[^#]*[?&]thread=)/.test(a.href) && !seen.has(a.href) && seen.add(a.href))
       .map((a) => ({ el: a, ids: ids(a.href), marked: a.getAttribute("aria-current") === "page" }));
   };
-  // The open thread: the one whose id is in the address, else the one marked current. -1 when none is.
-  const current = (list) => {
-    const here = ids(location.href);
+  // The open thread: the one whose id is in `url` (the address), else the one marked current. -1 when none is.
+  const current = (list, url = location.href) => {
+    const here = ids(url);
     const byId = list.findIndex((t) => [...t.ids].some((id) => here.has(id)));
     return byId >= 0 ? byId : list.findIndex((t) => t.marked);
   };
 
   // Opens the thread `step` places down Claude's list (-1: the one above). With none open, the first.
+  // While the side panel shows a thread, the panel's list isn't on the page, so this goes back to it
+  // ("Back to Threads"), as you would, to walk it in the order it shows; at the end of the list it opens
+  // the thread again rather than leave you on the list.
   const thread = async (step) => {
+    const here = location.href;
+    const back = document.querySelector('[aria-label="Back to Threads"]');
+    if (panelRows().length === 0 && back && visible(back)) {
+      back.click();
+      await until(() => panelRows().length > 0, 2000);
+    }
     const list = threads();
     if (list.length === 0) throw new Error("No thread list in the Claude Code tab");
-    const at = current(list);
+    const at = current(list, here);
     const target = at < 0 ? list[0] : list[at + step];
-    if (!target) throw new Error(step > 0 ? "This is the last thread" : "This is the first thread");
+    if (!target) {
+      if (back && at >= 0) list[at].el.click();
+      throw new Error(step > 0 ? "This is the last thread" : "This is the first thread");
+    }
     target.el.click();
     // Its name: a thread line's button also holds its status ("Resolved", "Step 3 of 5: …") on a line of its own.
     return { thread: (target.el.getAttribute("aria-label") || target.el.innerText || label(target.el)).trim().split("\n")[0].trim() };
