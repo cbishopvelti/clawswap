@@ -38,7 +38,7 @@ defmodule ClawswapWeb.Api do
       GET  /claude/web                      the Claude Code keys' view of Firefox: {claude, app, listening,
                                             pr} (Clawswap.ClaudeWeb.status/0), or {"error"}
       POST /claude/voice                    presses Claude's mic button (starts or stops listening)
-      POST /claude/send                     stops the mic and sends the prompt
+      POST /claude/send                     presses Claude's Send button
       POST /claude/clear                    empties the prompt
       POST /claude/merge                    merges the PR of the Claude Code tab's session
       POST /claude/screenshot               attaches a screenshot of the app's tab to the prompt

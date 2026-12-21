@@ -19,7 +19,7 @@ defmodule Clawswap.ClaudeWeb do
 
   # A report older than this means the extension has gone (Firefox closed, the extension off).
   @fresh_ms 5_000
-  # How long a command waits for the extension: send waits for Claude to write out what you said.
+  # How long a command waits for the extension: clear waits for Claude to write out what the mic heard.
   @command_ms 30_000
   @not_connected "No Firefox extension connected (install it from clawswap's firefox/ folder)"
 
@@ -60,7 +60,7 @@ defmodule Clawswap.ClaudeWeb do
   @doc "Presses Claude's mic button: starts listening, or stops."
   def voice(server \\ __MODULE__), do: command(server, "voice")
 
-  @doc "Stops Claude's mic if it's on, waits for what you said to be written out, and sends the prompt."
+  @doc "Presses Claude's Send button."
   def submit(server \\ __MODULE__), do: command(server, "send")
 
   @doc "Empties the prompt (and stops the mic, dropping what it heard)."

@@ -92,11 +92,12 @@ defmodule Clawswap.ClaudeWebPageTest do
     refute js(tab, "window.stoppedResponse")
   end
 
-  test "send stops the mic, waits for all it heard, and presses Send", c do
+  test "send presses Claude's Send button", c do
     tab = open(c, "claude.html")
-    call(tab, "voice")
+    js(tab, "document.getElementById('prompt').textContent = 'some words'")
     assert call(tab, "send") == %{"sent" => true}
-    assert js(tab, "window.sent") == ["hello there"]
+    assert js(tab, "window.sent") == ["some words"]
+    refute js(tab, "window.stoppedResponse")
   end
 
   test "clear empties the prompt", c do
@@ -123,6 +124,7 @@ defmodule Clawswap.ClaudeWebPageTest do
     tab = open(c, "nomic.html")
     assert {:error, "Error: No mic button in the Claude Code tab" <> _} = try_call(tab, "voice")
     assert {:error, "Error: No PR found" <> _} = try_call(tab, "click_merge")
+    assert {:error, "Error: No Send button" <> _} = try_call(tab, "send")
   end
 
   # Runs page.js's function `op` in the tab, as the extension's message does.

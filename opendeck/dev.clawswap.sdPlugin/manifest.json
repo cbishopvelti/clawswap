@@ -104,7 +104,7 @@
     {
       "UUID": "dev.clawswap.send",
       "Name": "Claude send",
-      "Tooltip": "Stops Claude Code's mic and sends the prompt, in Firefox (needs clawswap up and clawswap's Firefox extension)",
+      "Tooltip": "Presses Claude Code's Send button in Firefox (needs clawswap up and clawswap's Firefox extension)",
       "Icon": "icons/send",
       "States": [
         {

@@ -69,20 +69,11 @@
     return { listening: listening() };
   };
 
+  // Presses Claude's Send button, as you would: nothing more.
   const send = async () => {
-    const box = prompt();
-    if (!box) throw new Error("No prompt box in the Claude Code tab");
-    if (listening() && !(await stopListening(box))) throw new Error("Nothing came from the mic");
-    const sendButton = buttons().find((b) => /^send\b/i.test(label(b)));
-    if (sendButton) {
-      sendButton.click();
-    } else {
-      const target = prompt() || box;
-      target.focus();
-      const enter = { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true };
-      target.dispatchEvent(new KeyboardEvent("keydown", enter));
-      target.dispatchEvent(new KeyboardEvent("keyup", enter));
-    }
+    const button = buttons().find((b) => /^send\b/i.test(label(b)));
+    if (!button) throw new Error("No Send button in the Claude Code tab (is the prompt empty?)");
+    button.click();
     return { sent: true };
   };
 
