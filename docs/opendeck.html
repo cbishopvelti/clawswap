@@ -133,11 +133,19 @@ press goes to it, and it does the work in the Claude Code tab you used last. The
     threads start, from any of its threads, and brings the tab forward.</td></tr>
 </table>
 <h3 id="firefox-extension">Installing the Firefox extension</h3>
-<pre><code>clawswap firefox</code></pre>
-<p>packages it as an <code>.xpi</code> and prints where. Firefox only keeps an extension Mozilla has signed, so either sign
-it once as your own (on <a href="https://addons.mozilla.org/developers/">addons.mozilla.org/developers</a>: Submit a New
-Add-on, “On your own”, upload the <code>.xpi</code>, and install the signed file you get back; it isn't listed anywhere),
-or use Firefox Developer Edition, Nightly or ESR with <code>xpinstall.signatures.required</code> set to false in
+<p>Release Firefox only keeps an extension Mozilla has signed. clawswap has Mozilla sign it as your own, unlisted
+add-on (it isn't on the store, and nobody else sees it), then opens it in Firefox, which asks to add it:</p>
+<pre><code>clawswap firefox --sign</code></pre>
+<p>The first time, it asks for an API key: make one on
+<a href="https://addons.mozilla.org/developers/addon/api/key/">addons.mozilla.org's API key page</a> (sign in or make a
+free account, then Generate new credentials) and paste its JWT issuer and JWT secret. They're kept in
+<code>~/.config/clawswap/mozilla-api.json</code>, readable only by you; <code>WEB_EXT_API_KEY</code> and
+<code>WEB_EXT_API_SECRET</code> in the environment are used instead when set. Signing takes a minute or two. Run it
+again after clawswap updates the extension: an unchanged extension reuses the last signed copy, and a changed one is
+signed as a newer version, which Firefox takes as an update. <code>--no-open</code> only prints where the signed copy
+is.</p>
+<p>Without signing: <code>clawswap firefox</code> packages it as an <code>.xpi</code>, which Firefox Developer
+Edition, Nightly or ESR install with <code>xpinstall.signatures.required</code> set to false in
 <code>about:config</code>. To try it until Firefox restarts: <code>about:debugging</code>, This Firefox, Load Temporary
 Add-on, and pick <code>firefox/clawswap/manifest.json</code>.</p>
 <p>It talks to the daemon at <code>http://127.0.0.1:27390</code>; its preferences (about:addons) set another address.

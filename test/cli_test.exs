@@ -60,6 +60,8 @@ defmodule Clawswap.CLITest do
     assert test =~ ~r/  --only <tag> +Run only/
     assert test =~ ~r/  --max-cases <n> +How many/
     assert Clawswap.CLI.usage("smee") =~ ~r/--new +Make a new/
+    assert Clawswap.CLI.usage("firefox") =~ ~r/--sign +Have Mozilla sign it/
+    assert Clawswap.CLI.parse("firefox", ["--sign", "--no-open"]) == {:ok, [], [sign: true, open: false]}
 
     assert Clawswap.CLI.usage("nope") == nil
     for {name, _} <- Clawswap.CLI.commands(), do: assert(Clawswap.CLI.usage(name) =~ "clawswap #{name}")
