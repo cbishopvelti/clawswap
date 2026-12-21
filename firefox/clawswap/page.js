@@ -17,15 +17,35 @@
   // response button, so a stop button has to name the mic too (or be the mic button, pressed).
   const MIC = /\b(dictat\w*|voice|microphone|mic|record\w*|speak|speech|transcri\w*)\b/i;
   const STOP = /\b(stop|finish|end|done)\b/i;
-  const micButton = () => buttons().find((b) => MIC.test(label(b)) && !STOP.test(label(b)) && b.getAttribute("aria-pressed") !== "true");
-  const stopButton = () =>
-    buttons().find((b) => MIC.test(label(b)) && (STOP.test(label(b)) || b.getAttribute("aria-pressed") === "true"));
+  const isMic = (b) => MIC.test(label(b)) && !STOP.test(label(b)) && b.getAttribute("aria-pressed") !== "true";
+  const isStop = (b) => MIC.test(label(b)) && (STOP.test(label(b)) || b.getAttribute("aria-pressed") === "true");
+  const micButton = () => near(prompt(), isMic);
+  const stopButton = () => near(prompt(), isStop);
   const listening = () => !!stopButton();
 
-  // The prompt box: the focused textarea or contenteditable, else the last on the page (the composer).
+  // The prompt box: the focused textarea or contenteditable, else the one focused last (a deck key doesn't
+  // move the focus, but a click elsewhere on the page can), else the last on the page. Claude Code can show
+  // more than one (a thread's and the project's own chat), and the keys act on the one you were typing in.
+  const BOX = 'textarea, [contenteditable="true"]';
+  let lastBox = null;
+  document.addEventListener("focusin", (e) => {
+    if (e.target instanceof Element && e.target.matches(BOX)) lastBox = e.target;
+  }, true);
   const prompt = () => {
-    const all = [...document.querySelectorAll('textarea, [contenteditable="true"]')].filter(visible);
-    return all.find((el) => el === document.activeElement) || all[all.length - 1] || null;
+    const all = [...document.querySelectorAll(BOX)].filter(visible);
+    const active = document.activeElement && document.activeElement.closest && document.activeElement.closest(BOX);
+    return all.find((el) => el === active) || all.find((el) => el === lastBox) || all[all.length - 1] || null;
+  };
+
+  // The button `matches` picks that belongs to `box`: the one in the smallest part of the page around it
+  // that has one (its composer), so a page with two prompts uses the right mic or Send.
+  const near = (box, matches) => {
+    const all = buttons().filter(matches);
+    for (let el = box; el; el = el.parentElement) {
+      const found = all.find((b) => el.contains(b));
+      if (found) return found;
+    }
+    return all[0];
   };
   const text = (box) => (box ? (box.tagName === "TEXTAREA" ? box.value : box.innerText).trim() : "");
 
@@ -71,7 +91,7 @@
 
   // Presses Claude's Send button, as you would: nothing more.
   const send = async () => {
-    const button = buttons().find((b) => /^send\b/i.test(label(b)));
+    const button = near(prompt(), (b) => /^send\b/i.test(label(b)));
     if (!button) throw new Error("No Send button in the Claude Code tab (is the prompt empty?)");
     button.click();
     return { sent: true };

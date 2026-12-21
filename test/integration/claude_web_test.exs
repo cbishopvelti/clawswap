@@ -57,6 +57,33 @@ defmodule Clawswap.ClaudeWebPageTest do
     refute js(tab, "window.stoppedResponse")
   end
 
+  test "with two prompts, voice and send use the one that was focused, not the first on the page", c do
+    two = """
+    <!doctype html>
+    <div><div id="chat" contenteditable="true">chat</div><button id="mic1" aria-label="Start dictation">m</button><button aria-label="Send message" onclick="window.sent = 'chat'">s</button></div>
+    <div><div id="thread" contenteditable="true">thread</div><button id="mic2" aria-label="Start dictation">m</button><button aria-label="Send message" onclick="window.sent = 'thread'">s</button></div>
+    <button id="away">elsewhere</button>
+    <script>for (const m of document.querySelectorAll('[id^=mic]')) m.onclick = () => m.setAttribute('aria-label', m.getAttribute('aria-label') === 'Start dictation' ? 'Stop dictation' : 'Start dictation');</script>
+    """
+
+    File.write!(Path.join(c.dir, "two.html"), two)
+    tab = open(c, "two.html")
+    # page.js is in before the click, as the extension's content script is; a click elsewhere then takes
+    # the focus off the box, and the keys still use it.
+    try_call(tab, "listening")
+    js(tab, "document.getElementById('chat').focus(); document.getElementById('thread').focus(); document.getElementById('away').focus(); true")
+    assert call(tab, "voice") == %{"listening" => true}
+    assert js(tab, "document.getElementById('mic2').getAttribute('aria-label')") == "Stop dictation"
+    assert js(tab, "document.getElementById('mic1').getAttribute('aria-label')") == "Start dictation"
+    assert call(tab, "voice") == %{"listening" => false}
+    assert call(tab, "send") == %{"sent" => true}
+    assert js(tab, "window.sent") == "thread"
+
+    js(tab, "document.getElementById('chat').focus(); true")
+    assert call(tab, "voice") == %{"listening" => true}
+    assert js(tab, "document.getElementById('mic1').getAttribute('aria-label')") == "Stop dictation"
+  end
+
   test "send presses Claude's Send button", c do
     tab = open(c, "code/session_abc123.html")
     js(tab, "document.getElementById('prompt').textContent = 'some words'")
