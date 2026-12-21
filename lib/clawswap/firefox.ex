@@ -379,8 +379,13 @@ defmodule Clawswap.Firefox do
 
   # The prefs `install_dev/1` sets in the profile's user.js: no signature needed (Developer Edition,
   # Nightly and ESR honour it; release Firefox doesn't), and look in the profile's extensions folder for
-  # changes at startup, where the link to the checkout is.
-  @dev_prefs [{"xpinstall.signatures.required", "false"}, {"extensions.startupScanScopes", "1"}]
+  # changes at startup, where the link to the checkout is; and turn on what's found there without asking
+  # (Firefox's default, 15, asks for every scope; 14 leaves out the profile's own folder).
+  @dev_prefs [
+    {"xpinstall.signatures.required", "false"},
+    {"extensions.startupScanScopes", "1"},
+    {"extensions.autoDisableScopes", "14"}
+  ]
 
   @doc """
   Installs the extension unsigned, straight from clawswap's checkout, in a Firefox profile: a link file
@@ -418,6 +423,58 @@ defmodule Clawswap.Firefox do
     home = env["HOME"] || System.user_home() || Path.expand("~")
     config = if env["XDG_CONFIG_HOME"] in [nil, ""], do: Path.join(home, ".config"), else: env["XDG_CONFIG_HOME"]
     [Path.join(config, "mozilla/firefox"), Path.join(home, ".mozilla/firefox")]
+  end
+
+  @doc """
+  The Firefox using `profile` now, as `{pid, executable}` (from the profile's lock, which names the
+  process, and /proc), or nil when none is.
+  """
+  def running(profile) do
+    with {:ok, target} <- :file.read_link(String.to_charlist(Path.join(profile, "lock"))),
+         [_, pid] <- Regex.run(~r/:\+(\d+)$/, to_string(target)),
+         {:ok, exe} <- :file.read_link(String.to_charlist("/proc/#{pid}/exe")) do
+      {String.to_integer(pid), to_string(exe)}
+    else
+      _ -> nil
+    end
+  end
+
+  @doc """
+  Restarts the Firefox using `profile` (or starts one, `firefox-devedition` on the PATH, when none is), so
+  it picks up the extension: asks it to quit (as closing its window does, so it restores your tabs if it's
+  set to), waits for it to go, and starts it again on the same profile. `{:ok, :restarted | :started}` or
+  `{:error, message}`.
+
+  Options: `:executable` (the Firefox to start when none is running) and `:wait` (milliseconds to wait for
+  it to quit, 20 s).
+  """
+  def restart(profile, opts \\ []) do
+    {exe, how} =
+      case running(profile) do
+        {pid, exe} ->
+          System.cmd("kill", ["-TERM", "#{pid}"])
+          {(gone?(pid, Keyword.get(opts, :wait, 20_000)) && exe) || {:still_running, pid}, :restarted}
+
+        nil ->
+          {opts[:executable] || System.find_executable("firefox-devedition"), :started}
+      end
+
+    case exe do
+      {:still_running, pid} ->
+        {:error, "Firefox (#{pid}) didn't quit; quit it yourself and open it again"}
+
+      nil ->
+        {:error, "no firefox-devedition on the PATH to start"}
+
+      exe ->
+        # In the background, as Firefox runs until it's quit.
+        System.cmd("sh", ["-c", ~s(nohup "$0" --profile "$1" >/dev/null 2>&1 &), exe, profile])
+        {:ok, how}
+    end
+  end
+
+  defp gone?(pid, wait) do
+    Enum.any?(0..div(wait, 100), fn _ -> not File.exists?("/proc/#{pid}") or (Process.sleep(100) && false) end)
   end
 
   @doc "The Firefox profiles under `root` (from its profiles.ini), as `{name, folder}`."

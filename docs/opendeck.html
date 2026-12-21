@@ -136,8 +136,9 @@ press goes to it, and it does the work in the Claude Code tab you used last. The
 <p>In Firefox Developer Edition (or a Nightly or ESR), with no signing:</p>
 <pre><code>clawswap firefox --dev</code></pre>
 <p>installs it straight from clawswap's checkout in Developer Edition's profile (<code>--profile</code> names another), and
-lets that profile load it unsigned (<code>xpinstall.signatures.required</code> false, in its <code>user.js</code>).
-Restart Developer Edition, and enable the add-on if its menu says one was added. From then on
+lets that profile load it unsigned and turn it on (<code>xpinstall.signatures.required</code> false, in its
+<code>user.js</code>). Then it restarts Developer Edition (asking first, if it's open; it starts it if it isn't), and
+the extension is running. From then on
 <code>clawswap self-update</code> updates it too: when the daemon restarts with changed extension files, the extension
 reloads itself from the checkout. Developer Edition on Ubuntu comes from Mozilla's apt repository
 (<a href="https://support.mozilla.org/kb/install-firefox-linux">Install Firefox on Linux</a>, then

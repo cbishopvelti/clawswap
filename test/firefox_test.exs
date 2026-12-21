@@ -282,6 +282,7 @@ defmodule Clawswap.FirefoxTest do
       assert user_js =~ ~s|user_pref("xpinstall.signatures.required", false);|
       refute user_js =~ ~s|"xpinstall.signatures.required", true|
       assert user_js =~ ~s|user_pref("extensions.startupScanScopes", 1);|
+      assert user_js =~ ~s|user_pref("extensions.autoDisableScopes", 14);|
 
       # Again: the same, not twice.
       assert {:ok, ^profile} = Firefox.install_dev(root: root, source: source)
@@ -310,5 +311,36 @@ defmodule Clawswap.FirefoxTest do
   test "looks for profiles where Firefox 147 and later put them, and where they were before" do
     assert Firefox.profile_roots(%{"HOME" => "/h"}) == ["/h/.config/mozilla/firefox", "/h/.mozilla/firefox"]
     assert Firefox.profile_roots(%{"HOME" => "/h", "XDG_CONFIG_HOME" => "/c"}) == ["/c/mozilla/firefox", "/h/.mozilla/firefox"]
+  end
+
+  describe "restart" do
+    test "finds the Firefox using the profile from its lock, asks it to quit, and starts it again", %{tmp_dir: dir} do
+      profile = Path.join(dir, "profile")
+      File.mkdir_p!(profile)
+      assert Firefox.running(profile) == nil
+
+      {out, 0} = System.cmd("sh", ["-c", "sleep 30 >/dev/null 2>&1 & echo $!"])
+      pid = out |> String.trim() |> String.to_integer()
+      on_exit(fn -> System.cmd("kill", ["#{pid}"], stderr_to_stdout: true) end)
+      File.ln_s!("127.0.1.1:+#{pid}", Path.join(profile, "lock"))
+
+      assert {^pid, exe} = Firefox.running(profile)
+      assert Path.basename(exe) == "sleep"
+      assert {:ok, :restarted} = Firefox.restart(profile, wait: 2_000)
+      refute File.exists?("/proc/#{pid}")
+    end
+
+    test "starts Developer Edition on the profile when it isn't running", %{tmp_dir: dir} do
+      profile = Path.join(dir, "profile")
+      File.mkdir_p!(profile)
+      firefox = Path.join(dir, "firefox-devedition")
+      File.write!(firefox, "#!/bin/sh\necho \"$@\" > \"$(dirname \"$0\")/started\"\n")
+      File.chmod!(firefox, 0o755)
+
+      assert {:ok, :started} = Firefox.restart(profile, executable: firefox)
+      started = Path.join(dir, "started")
+      Enum.find(1..50, fn _ -> File.exists?(started) or (Process.sleep(20) && false) end)
+      assert File.read!(started) == "--profile #{profile}\n"
+    end
   end
 end
