@@ -159,22 +159,41 @@
     return { focused: true };
   };
 
-  // Claude's list of threads: the page's links to a session or a project thread, in the order they show,
-  // and which of them is open (the one whose ids are in the address, or marked current).
+  // Claude's list of threads, in the order they show, and which of them is open (the one whose ids are in
+  // the address, or marked current). In a project, the project's own threads: its links with a thread in
+  // them, from the list that has most of them (not the side menu, which can list a few of them among other
+  // sessions). Elsewhere, the side menu's sessions.
   const ids = (url) => new Set(url.match(/\b(?:session|cmsg)_[A-Za-z0-9]+/g) || []);
-  const threads = () => {
+  const projectHome = () => (location.href.match(/^(.*\/code\/project\/[^/?#]+)/) || [])[1];
+  const links = (test) => {
     const seen = new Set();
     return [...document.querySelectorAll("a[href]")].filter((a) => {
-      const href = a.href;
-      if (!visible(a) || seen.has(href) || !/\/code\/(session_\w+|project\/[^#]*[?&]thread=)/.test(href)) return false;
-      seen.add(href);
+      if (!visible(a) || seen.has(a.href) || !test(a.href)) return false;
+      seen.add(a.href);
       return true;
     });
   };
+  const LIST = 'ul, ol, [role="list"], [role="listbox"], nav, aside, section';
+  const threads = () => {
+    const home = projectHome();
+    if (home) {
+      const own = [...document.querySelectorAll("a[href]")].filter(
+        (a) => visible(a) && a.href.replace(/[?#].*$/, "") === home && /[?&]thread=/.test(a.href)
+      );
+      if (own.length > 0) {
+        const counts = new Map();
+        for (const a of own) counts.set(a.closest(LIST), (counts.get(a.closest(LIST)) || 0) + 1);
+        const [list] = [...counts.entries()].sort((x, y) => y[1] - x[1])[0];
+        const seen = new Set();
+        return own.filter((a) => a.closest(LIST) === list && !seen.has(a.href) && seen.add(a.href));
+      }
+    }
+    return links((href) => /\/code\/(session_\w+|project\/[^#]*[?&]thread=)/.test(href));
+  };
   const current = (list) => {
     const here = ids(location.href);
-    const marked = list.findIndex((a) => a.getAttribute("aria-current") === "page");
-    return marked >= 0 ? marked : list.findIndex((a) => [...ids(a.href)].some((id) => here.has(id)));
+    const byId = list.findIndex((a) => [...ids(a.href)].some((id) => here.has(id)));
+    return byId >= 0 ? byId : list.findIndex((a) => a.getAttribute("aria-current") === "page");
   };
 
   // Opens the thread `step` places down Claude's list (-1: the one above). With none open, the first.
@@ -191,9 +210,8 @@
   // Opens the project's own chat (the coordinator's, where the project's threads start): the project's
   // address without a thread, through the page's link to it when it shows one.
   const project_chat = async () => {
-    const match = location.href.match(/^(.*\/code\/project\/[^/?#]+)/);
-    if (!match) throw new Error("This Claude Code tab isn't in a project");
-    const home = match[1];
+    const home = projectHome();
+    if (!home) throw new Error("This Claude Code tab isn't in a project");
     const link = [...document.querySelectorAll("a[href]")].find((a) => visible(a) && a.href.replace(/[?#].*$/, "") === home && !/[?&]thread=/.test(a.href));
     if (link) link.click();
     else location.href = home;

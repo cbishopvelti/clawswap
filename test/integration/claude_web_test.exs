@@ -122,6 +122,33 @@ defmodule Clawswap.ClaudeWebPageTest do
     assert call(last, "thread", [-1]) == %{"thread" => "This thread"}
   end
 
+  test "in a project, thread walks the project's own threads, not the side menu's sessions", c do
+    File.mkdir_p!(Path.join(c.dir, "code/project"))
+
+    page = """
+    <!doctype html>
+    <nav aria-label="Sessions">
+      <a href="../session_first1.html">A session</a>
+      <a href="chan_p1.html?thread=cmsg_2" aria-current="page">Thread two</a>
+      <a href="../session_last99.html">Another session</a>
+    </nav>
+    <ul id="project-threads">
+      <li><a href="chan_p1.html?thread=cmsg_1">Thread one</a></li>
+      <li><a href="chan_p1.html?thread=cmsg_2">Thread two</a></li>
+      <li><a href="chan_p1.html?thread=cmsg_3">Thread three</a></li>
+    </ul>
+    """
+
+    File.write!(Path.join(c.dir, "code/project/chan_p1.html"), page)
+    tab = open(c, "code/project/chan_p1.html?thread=cmsg_2")
+    assert call(tab, "thread", [1]) == %{"thread" => "Thread three"}
+    eventually(fn -> Enum.any?(Cdp.targets(c.address), &String.ends_with?(&1["url"], "chan_p1.html?thread=cmsg_3")) end)
+    three = Enum.find(Cdp.targets(c.address), &String.ends_with?(&1["url"], "chan_p1.html?thread=cmsg_3"))
+    eventually(fn -> js(three, "document.readyState") == "complete" end)
+    assert {:error, "Error: This is the last thread" <> _} = try_call(three, "thread", [1])
+    assert call(three, "thread", [-1]) == %{"thread" => "Thread two"}
+  end
+
   test "project_chat opens the project's own chat from one of its threads", c do
     File.mkdir_p!(Path.join(c.dir, "code/project"))
     link = ~s(<a href="chan_test1.html">Project chat</a><a href="chan_test1.html?thread=cmsg_9">A thread</a>)
