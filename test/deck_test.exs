@@ -446,4 +446,39 @@ defmodule Clawswap.DeckTest do
     :gen_tcp.send(socket, WebSocket.frame(~s({"event":"x"})))
     assert_receive {:server_got, {[{:text, ~s({"event":"x"})}], ""}}, 2000
   end
+  test "fetch: a slow press doesn't hold up the state GETs (the keys don't all go Not running)" do
+    :inets.start()
+    {:ok, listen} = :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true])
+    {:ok, port} = :inet.port(listen)
+    # A daemon whose presses take 2 s and whose GETs answer at once, on keep-alive connections.
+    serve = fn serve, socket ->
+      case :gen_tcp.recv(socket, 0) do
+        {:ok, request} ->
+          if String.starts_with?(request, "POST"), do: Process.sleep(2000)
+          :gen_tcp.send(socket, "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}")
+          serve.(serve, socket)
+
+        _ ->
+          :ok
+      end
+    end
+
+    accept = fn accept ->
+      {:ok, socket} = :gen_tcp.accept(listen)
+      pid = spawn(fn -> receive do: (:go -> serve.(serve, socket)) end)
+      :gen_tcp.controlling_process(socket, pid)
+      send(pid, :go)
+      accept.(accept)
+    end
+
+    spawn_link(fn -> accept.(accept) end)
+    url = "http://127.0.0.1:#{port}"
+    assert {:ok, 200, %{}} = Deck.fetch(:get, url <> "/state", nil)
+    press = Task.async(fn -> Deck.fetch(:post, url <> "/claude/clear", %{}) end)
+    Process.sleep(200)
+    {micros, result} = :timer.tc(fn -> Deck.fetch(:get, url <> "/state", nil) end)
+    assert {:ok, 200, %{}} = result
+    assert micros < 1_000_000
+    assert {:ok, 200, %{}} = Task.await(press)
+  end
 end
