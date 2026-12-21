@@ -166,16 +166,25 @@ defmodule Clawswap.ClaudeWebPageTest do
     assert call(three, "thread", [-1]) == %{"thread" => "Thread two"}
   end
 
-  test "project_chat opens the project's own chat from one of its threads", c do
+  test "orchestrator puts the cursor in the project chat's box, and the keys then act there", c do
     File.mkdir_p!(Path.join(c.dir, "code/project"))
-    link = ~s(<a href="chan_test1.html">Project chat</a><a href="chan_test1.html?thread=cmsg_9">A thread</a>)
-    File.write!(Path.join(c.dir, "code/project/chan_test1.html"), "<!doctype html>" <> link)
+    File.cp!(Path.join(c.dir, "code/session_abc123.html"), Path.join(c.dir, "code/project/chan_test1.html"))
     tab = open(c, "code/project/chan_test1.html?thread=cmsg_9")
-    assert %{"project" => "file://" <> _} = call(tab, "project_chat")
-    eventually(fn -> Enum.any?(Cdp.targets(c.address), &String.ends_with?(&1["url"], "/code/project/chan_test1.html")) end)
+    js(tab, "document.getElementById('chat-prompt').textContent = 'so far'")
+    js(tab, "document.getElementById('prompt').focus()")
+
+    assert call(tab, "orchestrator") == %{"orchestrator" => true}
+    assert js(tab, "document.activeElement.id") == "chat-prompt"
+    # The cursor is at the end of what's there, and the address hasn't changed: nothing opened or closed.
+    assert js(tab, "window.getSelection().getRangeAt(0).collapsed && window.getSelection().anchorOffset") == 1
+    assert js(tab, "location.search") == "?thread=cmsg_9"
+    assert call(tab, "type", ["more"]) == %{"typed" => "more"}
+    assert js(tab, "document.getElementById('chat-prompt').innerText.replace(/\\u00a0/g, ' ').trim()") == "so far more"
+    assert call(tab, "voice") == %{"listening" => true}
+    assert js(tab, "document.getElementById('chat-mic').getAttribute('aria-label')") == "Stop dictation"
 
     # Not in a project.
-    assert {:error, "Error: This Claude Code tab isn't in a project" <> _} = try_call(open(c, "code/session_abc123.html"), "project_chat")
+    assert {:error, "Error: This Claude Code tab isn't in a project" <> _} = try_call(open(c, "code/session_abc123.html"), "orchestrator")
   end
 
   test "says when the page has no mic or Merge button", c do

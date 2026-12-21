@@ -10,7 +10,8 @@ defmodule Clawswap.Deck do
   prompt, "Claude clear" empties it, "Claude merge" merges the session's PR (held for half a second, so a
   knock doesn't), "Claude screenshot" types "screenshot" into the prompt, "Claude focus" brings the
   Claude Code tab forward with the cursor in the prompt, and "Claude next thread" / "Claude previous
-  thread" move through Claude's thread list, and "Claude project chat" opens the project's own chat. They follow no project: they serve the Claude Code tab.
+  thread" move through Claude's thread list, and "Claude orchestrator" puts the cursor in the orchestrator's
+  prompt box (the project's own chat). They follow no project: they serve the Claude Code tab.
 
   Each key follows the daemon's selected project, or is pinned to one by its `project` setting (the
   project's id, /p/<id>). Keys on the same project share its list. A key can name another daemon's URL
@@ -40,7 +41,8 @@ defmodule Clawswap.Deck do
     "dev.clawswap.focus" => :focus,
     "dev.clawswap.next-thread" => :next,
     "dev.clawswap.previous-thread" => :previous,
-    "dev.clawswap.project-chat" => :project_chat
+    # The Orchestrator key, under the id it had as "Project chat", so a key already on a deck stays.
+    "dev.clawswap.project-chat" => :orchestrator
   }
   @claude_kinds Map.values(@claude_actions)
   @default_url "http://127.0.0.1:27390"
@@ -255,7 +257,7 @@ defmodule Clawswap.Deck do
         :focus -> %{title: "Claude", mark: "◎", mark_colour: @colours.behind}
         :next -> %{title: "Next thread", mark: "↓", mark_colour: @muted}
         :previous -> %{title: "Previous thread", mark: "↑", mark_colour: @muted}
-        :project_chat -> %{title: "Project chat", mark: "⌂", mark_colour: @colours.behind}
+        :orchestrator -> %{title: "Orchestrator", mark: "⌂", mark_colour: @colours.behind}
       end
 
     cond do
@@ -415,7 +417,7 @@ defmodule Clawswap.Deck do
   # The Claude Code keys act as they go down (talking starts at once), except merge, which waits for the hold.
   defp on_message(%{"event" => "keyDown", "context" => context}, %{instances: instances} = s)
        when is_map_key(instances, context) and
-              :erlang.map_get(context, instances).kind in [:voice, :send, :clear, :screenshot, :focus, :next, :previous, :project_chat] do
+              :erlang.map_get(context, instances).kind in [:voice, :send, :clear, :screenshot, :focus, :next, :previous, :orchestrator] do
     claude_press(context, s)
   end
 
@@ -554,7 +556,7 @@ defmodule Clawswap.Deck do
         focus: "/claude/focus",
         next: "/claude/next",
         previous: "/claude/previous",
-        project_chat: "/claude/project"
+        orchestrator: "/claude/orchestrator"
       }[instance.kind]
 
     request(context, {:pressed, instance.kind}, fn -> s.fetch.(:post, url_of(instance, s.url) <> path, %{}) end)
@@ -593,7 +595,7 @@ defmodule Clawswap.Deck do
       {:ok, status, body} when status in 200..299 ->
         # Nothing new: a tick, since the key doesn't change.
         if (kind == :pull and get_in(body, ["switch", "phase"]) == "done") or
-             kind in [:send, :clear, :merge, :screenshot, :focus, :next, :previous, :project_chat],
+             kind in [:send, :clear, :merge, :screenshot, :focus, :next, :previous, :orchestrator],
            do: s.send.(%{event: "showOk", context: context})
 
       {:ok, _, body} ->

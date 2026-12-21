@@ -112,6 +112,9 @@ defmodule Clawswap.FirefoxExtensionTest do
     assert {:ok, %{"focused" => true}} = ClaudeWeb.focus()
     assert page.("document.activeElement.id") == "prompt"
 
+    # The Orchestrator key reaches the page too: this one isn't a project's.
+    assert {:error, "This Claude Code tab isn't in a project" <> _} = ClaudeWeb.orchestrator()
+
     assert {:ok, %{"thread" => "Last thread"}} = ClaudeWeb.next_thread()
 
     eventually(

@@ -383,7 +383,7 @@ defmodule Clawswap.DeckTest do
     tap_key(deck, "p")
     assert_receive {:request, "http://dev/claude/previous", %{}}
     tap_key(deck, "h")
-    assert_receive {:request, "http://dev/claude/project", %{}}
+    assert_receive {:request, "http://dev/claude/orchestrator", %{}}
 
     # A tap on merge does nothing but say so; a hold merges.
     tap_key(deck, "m")
