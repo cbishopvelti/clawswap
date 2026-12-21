@@ -45,7 +45,7 @@ defmodule ClawswapWeb.Api do
       POST /claude/focus                    brings the Claude Code tab forward, the cursor in the prompt
       POST /claude/next, /claude/previous   opens the next (or previous) thread in Claude's list
       POST /claude/orchestrator             puts the cursor in the orchestrator's prompt box (the project's own chat)
-      POST /claude/threads                  opens Claude's threads tab, or closes it when it's open
+      POST /claude/threads                  shows the project's list of threads; again, the thread it left
                                             (each 200 with what it did, or 422 {"error"}; this machine only)
       GET  /claude/extension/events         for the Firefox extension: the keys' commands, as Server-Sent
                                             Events ({id, op})

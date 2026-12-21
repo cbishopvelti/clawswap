@@ -232,7 +232,7 @@
     {
       "UUID": "dev.clawswap.threads",
       "Name": "Claude threads",
-      "Tooltip": "Opens and closes the threads tab in the Claude Code tab in Firefox (needs clawswap up and clawswap's Firefox extension)",
+      "Tooltip": "Shows the project's list of threads in the Claude Code tab in Firefox, and pressed again the thread you were in (needs clawswap up and clawswap's Firefox extension)",
       "Icon": "icons/threads",
       "States": [
         {
