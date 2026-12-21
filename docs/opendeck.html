@@ -133,7 +133,16 @@ press goes to it, and it does the work in the Claude Code tab you used last. The
     threads start, from any of its threads, and brings the tab forward.</td></tr>
 </table>
 <h3 id="firefox-extension">Installing the Firefox extension</h3>
-<p>Release Firefox only keeps an extension Mozilla has signed. clawswap has Mozilla sign it as your own, unlisted
+<p>In Firefox Developer Edition (or a Nightly or ESR), with no signing:</p>
+<pre><code>clawswap firefox --dev</code></pre>
+<p>installs it straight from clawswap's checkout in Developer Edition's profile (<code>--profile</code> names another), and
+lets that profile load it unsigned (<code>xpinstall.signatures.required</code> false, in its <code>user.js</code>).
+Restart Developer Edition, and enable the add-on if its menu says one was added. From then on
+<code>clawswap self-update</code> updates it too: when the daemon restarts with changed extension files, the extension
+reloads itself from the checkout. Developer Edition on Ubuntu comes from Mozilla's apt repository
+(<a href="https://support.mozilla.org/kb/install-firefox-linux">Install Firefox on Linux</a>, then
+<code>sudo apt install firefox-devedition</code>); start it once before running this, so it has its profile.</p>
+<p>In release Firefox, which only keeps an extension Mozilla has signed, clawswap has Mozilla sign it as your own, unlisted
 add-on (it isn't on the store, and nobody else sees it), then opens it in Firefox (from a copy in your Downloads folder, which snap Firefox can read), which asks to add it:</p>
 <pre><code>clawswap firefox --sign</code></pre>
 <p>The first time, it asks for an API key: make one on
@@ -147,7 +156,7 @@ running it again picks up the version that's waiting rather than sending another
 again after clawswap updates the extension: an unchanged extension reuses the last signed copy, and a changed one is
 signed as a newer version, which Firefox takes as an update. <code>--no-open</code> only prints where the signed copy
 is.</p>
-<p>Without signing: <code>clawswap firefox</code> packages it as an <code>.xpi</code> in your Downloads folder, which Firefox Developer
+<p>Signing is per version, so each change to the extension means signing again. <code>clawswap firefox</code> packages it as an <code>.xpi</code> in your Downloads folder, which Firefox Developer
 Edition, Nightly or ESR install with <code>xpinstall.signatures.required</code> set to false in
 <code>about:config</code>. To try it until Firefox restarts: <code>about:debugging</code>, This Firefox, Load Temporary
 Add-on, and pick <code>firefox/clawswap/manifest.json</code>.</p>

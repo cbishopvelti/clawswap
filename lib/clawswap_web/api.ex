@@ -434,8 +434,12 @@ defmodule ClawswapWeb.Api do
       |> put_resp_header("cache-control", "no-store")
       |> send_chunked(200)
 
-    case chunk(conn, ": listening\n\n") do
-      {:ok, conn} -> command_loop(conn)
+    # First, a hash of the extension's files in clawswap's checkout: an extension loaded straight from the
+    # checkout (clawswap firefox --dev) reloads itself when it's not what it loaded.
+    with {:ok, conn} <- chunk(conn, ": listening\n\n"),
+         {:ok, conn} <- event(conn, %{op: "hello", files: Clawswap.Firefox.hash()}) do
+      command_loop(conn)
+    else
       {:error, _} -> halt(conn)
     end
   end

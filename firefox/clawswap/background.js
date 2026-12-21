@@ -75,10 +75,23 @@ async function report() {
   await post("/claude/extension/report", { claude: tab(claude), app: tab(app), listening: listening === true });
 }
 
+// The daemon's hash of the extension's files in clawswap's checkout, as the first one this copy heard.
+let loadedFiles = null;
+
+// A copy loaded straight from clawswap's checkout (clawswap firefox --dev; its version is the manifest's,
+// where a signed copy's has the minute it was signed after it) reloads itself, from the checkout, when the
+// daemon's files aren't the ones it loaded: after clawswap self-update, say.
+function hello(files) {
+  if (loadedFiles === null) loadedFiles = files;
+  const signed = browser.runtime.getManifest().version.split(".").length > 3;
+  if (files !== loadedFiles && !signed) browser.runtime.reload();
+}
+
 function connect() {
   source = new EventSource(daemon + "/claude/extension/events");
   source.onmessage = async (event) => {
-    const { id, op } = JSON.parse(event.data);
+    const { id, op, files } = JSON.parse(event.data);
+    if (op === "hello") return hello(files);
     let answer;
     try {
       answer = { id, ok: true, result: (await run(op)) || {} };
