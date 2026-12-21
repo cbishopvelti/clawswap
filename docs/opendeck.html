@@ -107,18 +107,16 @@ drives</a>.</p>
 <code>clawswap walk</code>: the first one the branch added or changed, else the first one. The key shows its name, the
 step it's on while it plays (amber), and then whether it ran to the end (green) or failed (red).</p>
 
-<h2 id="claude-web">Claude Code on the web: voice, send, merge, screenshot</h2>
-<p>Four keys drive <a href="https://claude.ai/code">Claude Code on the web</a> in the
-<a href="walkthroughs.html#dev-chrome">dev Chrome</a>, over Chrome's debugging port. Open it with
-<code>clawswap browser</code>, sign in to claude.ai there once (it keeps its own profile), and keep Claude Code in a tab
-of it. The keys work on the Claude Code tab you used last, and follow no project.</p>
+<h2 id="claude-web">Claude Code on the web: voice, send, clear, merge, screenshot, threads</h2>
+<p>Nine keys drive <a href="https://claude.ai/code">Claude Code on the web</a> in your everyday Firefox, through
+clawswap's Firefox extension (<code>firefox/clawswap</code>). The extension keeps a link open to the daemon: a key
+press goes to it, and it does the work in the Claude Code tab you used last. The keys follow no project.</p>
 <table>
   <tr><th>Key</th><th>What it does</th></tr>
-  <tr><td><strong>Claude voice</strong></td><td>Starts listening and writes what you say into the prompt, a phrase at a time;
-    tap again to stop. The key turns red, and the page shows “● Listening”, while it listens. It's Chrome's own speech
-    recognition: Chrome asks once for the microphone (or allow it in claude.ai's site settings), and it needs Google
-    Chrome rather than Chromium, which has no key for Google's speech servers.</td></tr>
-  <tr><td><strong>Claude send</strong></td><td>Stops listening, keeping the last phrase, and sends the prompt (Enter).</td></tr>
+  <tr><td><strong>Claude voice</strong></td><td>Presses Claude's own mic button: tap to talk, tap again to stop. The key
+    turns red while the mic is on.</td></tr>
+  <tr><td><strong>Claude send</strong></td><td>Presses Claude's Send button.</td></tr>
+  <tr><td><strong>Claude clear</strong></td><td>Empties the prompt (stopping the mic first).</td></tr>
   <tr><td><strong>Claude merge</strong></td><td>Hold it for half a second (a tap only flashes an alert): merges the pull
     request the session made, through GitHub's API with your token, squash if the repo allows it, else a merge commit,
     else rebase. It's the PR a running project lists with that session's link in its description (the key shows its
@@ -126,9 +124,26 @@ of it. The keys work on the Claude Code tab you used last, and follow no project
     matches, it presses the page's own Merge button, if it shows one.</td></tr>
   <tr><td><strong>Claude screenshot</strong></td><td>Takes a screenshot of the tab you used last that isn't Claude's (the app
     you're working on; the key shows its title) and attaches it to the prompt, ready to send with what you say about it.</td></tr>
+  <tr><td><strong>Claude focus</strong></td><td>Brings the Claude Code tab (and its window) to the front, with the cursor in
+    the prompt. The key shows the thread's title.</td></tr>
+  <tr><td><strong>Claude previous thread</strong>, <strong>Claude next thread</strong></td><td>Open the thread above or
+    below the open one in Claude's thread list (the page's links to sessions and project threads, in the order they
+    show), and bring the tab forward.</td></tr>
+  <tr><td><strong>Claude project chat</strong></td><td>Opens the project's own chat, where you talk to the project and its
+    threads start, from any of its threads, and brings the tab forward.</td></tr>
 </table>
-<p>The keys show “No dev Chrome” or “No Claude tab” when there's nothing to drive, and an alert when a press fails
-(the daemon's log says why). Their only setting is the daemon's address.</p>
+<h3 id="firefox-extension">Installing the Firefox extension</h3>
+<pre><code>clawswap firefox</code></pre>
+<p>packages it as an <code>.xpi</code> and prints where. Firefox only keeps an extension Mozilla has signed, so either sign
+it once as your own (on <a href="https://addons.mozilla.org/developers/">addons.mozilla.org/developers</a>: Submit a New
+Add-on, “On your own”, upload the <code>.xpi</code>, and install the signed file you get back; it isn't listed anywhere),
+or use Firefox Developer Edition, Nightly or ESR with <code>xpinstall.signatures.required</code> set to false in
+<code>about:config</code>. To try it until Firefox restarts: <code>about:debugging</code>, This Firefox, Load Temporary
+Add-on, and pick <code>firefox/clawswap/manifest.json</code>.</p>
+<p>It talks to the daemon at <code>http://127.0.0.1:27390</code>; its preferences (about:addons) set another address.
+The keys show “No Firefox” until it connects, “No Claude tab” without a Claude Code tab, and an alert when a press fails
+(the daemon's log says why). Claude's buttons are found by their labels (the mic's names dictation, voice or the
+microphone; Send; Merge), so a change to Claude's page may need a change to <code>firefox/clawswap/page.js</code>.</p>
 
 <h2 id="projects">Several projects</h2>
 <p>With several projects in the daemon (<a href="usage.html#several">Several projects</a>), each key either follows

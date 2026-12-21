@@ -328,7 +328,7 @@ defmodule Clawswap.DeckTest do
     assert_receive {:request, :post, "http://dev/walk", %{name: "login"}}
   end
 
-  test "the Claude Code keys show the dev Chrome's Claude tab and post to the daemon, ignoring a project pin" do
+  test "the Claude Code keys show Firefox's Claude tab and post to the daemon, ignoring a project pin" do
     me = self()
     claude = %{"claude" => %{"title" => "Fix it"}, "app" => %{"title" => "My app"}, "listening" => true, "pr" => %{"number" => 12}}
 
@@ -349,6 +349,11 @@ defmodule Clawswap.DeckTest do
     appear(deck, "s", %{}, 0, 1, "dev.clawswap.send")
     appear(deck, "m", %{}, 0, 2, "dev.clawswap.merge")
     appear(deck, "x", %{}, 0, 3, "dev.clawswap.screenshot")
+    appear(deck, "c", %{}, 0, 4, "dev.clawswap.clear")
+    appear(deck, "f", %{}, 2, 0, "dev.clawswap.focus")
+    appear(deck, "n", %{}, 2, 1, "dev.clawswap.next-thread")
+    appear(deck, "p", %{}, 2, 2, "dev.clawswap.previous-thread")
+    appear(deck, "h", %{}, 2, 3, "dev.clawswap.project-chat")
     appear(deck, "b", %{}, 1, 0)
     Deck.poll(deck)
 
@@ -368,6 +373,17 @@ defmodule Clawswap.DeckTest do
     assert_receive {:sent, %{event: "showOk", context: "s"}}
     tap_key(deck, "x")
     assert_receive {:request, "http://dev/claude/screenshot", %{}}
+    tap_key(deck, "c")
+    assert_receive {:request, "http://dev/claude/clear", %{}}
+    assert image("f") =~ "Fix it"
+    tap_key(deck, "f")
+    assert_receive {:request, "http://dev/claude/focus", %{}}
+    tap_key(deck, "n")
+    assert_receive {:request, "http://dev/claude/next", %{}}
+    tap_key(deck, "p")
+    assert_receive {:request, "http://dev/claude/previous", %{}}
+    tap_key(deck, "h")
+    assert_receive {:request, "http://dev/claude/project", %{}}
 
     # A tap on merge does nothing but say so; a hold merges.
     tap_key(deck, "m")
@@ -381,8 +397,8 @@ defmodule Clawswap.DeckTest do
     assert_receive {:sent, %{event: "showOk", context: "m"}}
   end
 
-  test "the Claude Code keys say when there's no dev Chrome or Claude tab" do
-    assert Deck.claude_look(:voice, %{"error" => "No dev Chrome"}).status == "No dev Chrome"
+  test "the Claude Code keys say when there's no Firefox extension or Claude tab" do
+    assert Deck.claude_look(:voice, %{"error" => "No Firefox extension connected"}).status == "No Firefox"
     assert Deck.claude_look(:send, %{"claude" => nil}).status == "No Claude tab"
     assert Deck.claude_look(:voice, %{"claude" => %{}, "listening" => false}).status == "Tap to talk"
     assert Deck.claude_look(:screenshot, %{"claude" => %{}, "app" => nil}).status == "No app tab"

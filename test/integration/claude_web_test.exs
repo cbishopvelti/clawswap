@@ -1,52 +1,23 @@
-defmodule Clawswap.ClaudeWebTest do
-  # The Claude Code keys against a real Chrome: a page that stands in for Claude Code (a prompt box, a file
-  # input, a Merge button, a speech recognizer that hears a fixed phrase) and one for the app.
+defmodule Clawswap.ClaudeWebPageTest do
+  # The Firefox extension's page code (firefox/clawswap/page.js) on its own, against a page that stands in
+  # for Claude Code (Clawswap.Test.ClaudeStandIn), in Chromium: each function and its errors, one at a time.
+  # firefox_extension_test.exs runs the whole extension in Firefox.
   use ExUnit.Case, async: false
 
   @moduletag :integration
 
-  alias Clawswap.ClaudeWeb
+  alias Clawswap.Test.Cdp
 
-  @claude """
-  <!doctype html><html><body>
-  <div id="prompt" contenteditable="true" style="min-height:40px"></div>
-  <input type="file" id="files" multiple>
-  <button id="merge" onclick="window.merged = true">Merge pull request</button>
-  <script>
-    window.sent = [];
-    window.files = [];
-    document.getElementById("prompt").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") { e.preventDefault(); window.sent.push(e.target.textContent); e.target.textContent = ""; }
-    });
-    document.getElementById("files").addEventListener("change", (e) => {
-      window.files = [...e.target.files].map((f) => [f.name, f.type, f.size]);
-    });
-    // Hears "hello there" a moment after it starts, and "and goodbye" as it stops.
-    window.SpeechRecognition = window.webkitSpeechRecognition = class {
-      start() {
-        setTimeout(() => this.onstart && this.onstart(), 10);
-        this.timer = setTimeout(() => this.hear("hello there"), 100);
-      }
-      stop() {
-        setTimeout(() => { this.hear("and goodbye"); this.onend && this.onend(); }, 50);
-      }
-      hear(text) {
-        const result = [{ transcript: text }];
-        result.isFinal = true;
-        this.onresult && this.onresult({ resultIndex: 0, results: [result] });
-      }
-    };
-  </script>
-  </body></html>
-  """
+  @page_js Path.expand("../../firefox/clawswap/page.js", __DIR__)
 
-  @app "<!doctype html><title>The app</title><body style='background:#c33'><h1>The app</h1></body>"
+  @png "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
   setup do
-    dir = Path.join(System.tmp_dir!(), "clawswap-claude-web-#{System.unique_integer([:positive])}")
+    dir = Path.join(System.tmp_dir!(), "clawswap-claude-page-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
     File.mkdir_p!(Path.join(dir, "code"))
-    File.write!(Path.join(dir, "code/session_abc123.html"), @claude)
-    File.write!(Path.join(dir, "app.html"), @app)
+    for {name, html} <- Clawswap.Test.ClaudeStandIn.pages(), do: File.write!(Path.join([dir, "code", name]), html)
+    File.write!(Path.join(dir, "nomic.html"), "<!doctype html><div contenteditable='true'>x</div>")
 
     port = free_port()
     chrome = System.get_env("CLAWSWAP_CHROME") || chrome()
@@ -57,7 +28,6 @@ defmodule Clawswap.ClaudeWebTest do
       "--remote-debugging-port=#{port}",
       "--user-data-dir=#{Path.join(dir, "profile")}",
       "--no-first-run",
-      "--allow-file-access-from-files",
       "about:blank"
     ]
 
@@ -71,70 +41,113 @@ defmodule Clawswap.ClaudeWebTest do
              Clawswap.Walkthrough.Browser.debugger?(address)
            end)
 
-    System.put_env("CLAWSWAP_CHROME_DEBUGGER", address)
-    System.put_env("CLAWSWAP_CLAUDE_URL", "file://#{dir}/code")
-
     on_exit(fn ->
-      System.delete_env("CLAWSWAP_CHROME_DEBUGGER")
-      System.delete_env("CLAWSWAP_CLAUDE_URL")
       System.cmd("kill", ["#{os_pid}"])
       File.rm_rf(dir)
     end)
 
-    # The app first, then Claude Code: Claude's is the tab used last.
-    open(address, "file://#{dir}/app.html")
-    open(address, "file://#{dir}/code/session_abc123.html")
-    %{dir: dir}
+    %{address: address, dir: dir}
   end
 
-  test "talks into the prompt and sends it" do
-    assert {:ok, %{listening: true}} = ClaudeWeb.voice()
-    eventually(fn -> page("document.getElementById('prompt').textContent") == "hello there" end)
-    assert %{listening: true, claude: %{}} = ClaudeWeb.status()
-    assert {:ok, %{sent: true}} = ClaudeWeb.submit()
-    assert page("window.sent") == ["hello there and goodbye"]
-    assert %{listening: false} = ClaudeWeb.status()
+  test "voice presses Claude's mic button, and again to stop it; what it heard comes into the prompt", c do
+    tab = open(c, "code/session_abc123.html")
+    assert call(tab, "voice") == %{"listening" => true}
+    assert js(tab, "document.getElementById('mic').getAttribute('aria-label')") == "Stop dictation"
+    assert call(tab, "listening") == true
+    assert call(tab, "voice") == %{"listening" => false}
+    eventually(fn -> js(tab, "document.getElementById('prompt').innerText.trim()") == "hello there" end)
+    refute js(tab, "window.stoppedResponse")
   end
 
-  test "voice pressed again stops listening, keeping what it heard" do
-    {:ok, _} = ClaudeWeb.voice()
-    eventually(fn -> page("document.getElementById('prompt').textContent") == "hello there" end)
-    assert {:ok, %{listening: false}} = ClaudeWeb.voice()
-    eventually(fn -> page("document.getElementById('prompt').textContent") == "hello there and goodbye" end)
+  test "send presses Claude's Send button", c do
+    tab = open(c, "code/session_abc123.html")
+    js(tab, "document.getElementById('prompt').textContent = 'some words'")
+    assert call(tab, "send") == %{"sent" => true}
+    assert js(tab, "window.sent") == ["some words"]
+    refute js(tab, "window.stoppedResponse")
   end
 
-  test "attaches a screenshot of the app's tab" do
-    assert {:ok, %{path: path, title: "The app"}} = ClaudeWeb.screenshot()
-    assert <<0x89, "PNG", _::binary>> = File.read!(path)
-    assert [[name, "image/png", size]] = page("window.files")
-    assert name == Path.basename(path) and size > 1000
+  test "clear empties the prompt", c do
+    tab = open(c, "code/session_abc123.html")
+    js(tab, "document.getElementById('prompt').textContent = 'some words'")
+    assert call(tab, "clear") == %{"cleared" => true}
+    assert js(tab, "document.getElementById('prompt').innerText.trim()") == ""
   end
 
-  test "merge clicks the page's Merge button when no project lists the session's PR" do
-    assert {:ok, %{clicked: "Merge pull request"}} = ClaudeWeb.merge(views: [])
-    assert page("window.merged") == true
+  test "attach gives the page's file input a screenshot", c do
+    tab = open(c, "code/session_abc123.html")
+    assert call(tab, "attach", ["data:image/png;base64,#{@png}", "screenshot.png"]) == %{"attached" => "file"}
+    assert [["screenshot.png", "image/png", size]] = js(tab, "window.files")
+    assert size > 0
   end
 
-  test "merge merges the PR whose link names the tab's session" do
-    project = %{id: "demo", root: "/nowhere"}
-    view = %{branches: [%{branch: "claude/x", pr: %{number: 7, title: "X", claude: "https://claude.ai/code/session_abc123"}}]}
-    me = self()
-
-    request = fn :put, url, _headers, body ->
-      send(me, {:put, url, JSON.decode!(body)})
-      {:ok, 200, [], ~s({"merged": true})}
-    end
-
-    assert {:ok, %{merged: 7, method: "squash"}} = ClaudeWeb.merge(views: [{project, view}], request: request, token: "t", repo: "me/demo")
-    assert_received {:put, "https://api.github.com/repos/me/demo/pulls/7/merge", %{"merge_method" => "squash"}}
-    refute page("window.merged")
+  test "click_merge presses the page's Merge button", c do
+    tab = open(c, "code/session_abc123.html")
+    assert call(tab, "click_merge") == %{"clicked" => "Merge pull request"}
+    assert js(tab, "window.merged") == true
   end
 
-  defp page(expression) do
-    {:ok, targets} = ClaudeWeb.targets()
-    tab = ClaudeWeb.claude_tab(targets)
-    {:ok, value} = ClaudeWeb.with_tab(tab, &ClaudeWeb.evaluate(&1, expression))
+  test "focus puts the cursor in the prompt", c do
+    tab = open(c, "code/session_abc123.html")
+    assert call(tab, "focus") == %{"focused" => true}
+    assert js(tab, "document.activeElement.id") == "prompt"
+  end
+
+  test "thread opens the next or previous thread in Claude's list, and says when there's none", c do
+    tab = open(c, "code/session_abc123.html")
+    assert call(tab, "thread", [1]) == %{"thread" => "Last thread"}
+    eventually(fn -> Enum.any?(Cdp.targets(c.address), &String.ends_with?(&1["url"], "/session_last99.html")) end)
+    last = Enum.find(Cdp.targets(c.address), &String.ends_with?(&1["url"], "/session_last99.html"))
+    eventually(fn -> js(last, "document.readyState") == "complete" end)
+    assert {:error, "Error: This is the last thread" <> _} = try_call(last, "thread", [1])
+    assert call(last, "thread", [-1]) == %{"thread" => "This thread"}
+  end
+
+  test "project_chat opens the project's own chat from one of its threads", c do
+    File.mkdir_p!(Path.join(c.dir, "code/project"))
+    link = ~s(<a href="chan_test1.html">Project chat</a><a href="chan_test1.html?thread=cmsg_9">A thread</a>)
+    File.write!(Path.join(c.dir, "code/project/chan_test1.html"), "<!doctype html>" <> link)
+    tab = open(c, "code/project/chan_test1.html?thread=cmsg_9")
+    assert %{"project" => "file://" <> _} = call(tab, "project_chat")
+    eventually(fn -> Enum.any?(Cdp.targets(c.address), &String.ends_with?(&1["url"], "/code/project/chan_test1.html")) end)
+
+    # Not in a project.
+    assert {:error, "Error: This Claude Code tab isn't in a project" <> _} = try_call(open(c, "code/session_abc123.html"), "project_chat")
+  end
+
+  test "says when the page has no mic or Merge button", c do
+    tab = open(c, "nomic.html")
+    assert {:error, "Error: No mic button in the Claude Code tab" <> _} = try_call(tab, "voice")
+    assert {:error, "Error: No PR found" <> _} = try_call(tab, "click_merge")
+    assert {:error, "Error: No Send button" <> _} = try_call(tab, "send")
+    assert {:error, "Error: No thread list" <> _} = try_call(tab, "thread", [1])
+  end
+
+  # Runs page.js's function `op` in the tab, as the extension's message does.
+  defp try_call(tab, op, args \\ []) do
+    Cdp.with_tab(tab, fn socket ->
+      {:ok, _} = Cdp.evaluate(socket, File.read!(@page_js))
+      Cdp.evaluate(socket, "window.clawswapPage[#{JSON.encode!(op)}](...#{JSON.encode!(args)})", await: true)
+    end)
+  end
+
+  defp call(tab, op, args \\ []) do
+    {:ok, value} = try_call(tab, op, args)
     value
+  end
+
+  defp js(tab, expression) do
+    {:ok, value} = Cdp.with_tab(tab, &Cdp.evaluate(&1, expression))
+    value
+  end
+
+  defp open(c, file) do
+    url = "file://#{c.dir}/#{file}"
+    {:ok, {{_, 200, _}, _, _}} = :httpc.request(:put, {~c"http://#{c.address}/json/new?#{url}", [], ~c"text/plain", ""}, [], [])
+    eventually(fn -> Enum.find(Cdp.targets(c.address), &(&1["url"] == url)) end)
+    tab = Enum.find(Cdp.targets(c.address), &(&1["url"] == url))
+    eventually(fn -> js(tab, "document.readyState") == "complete" end)
+    tab
   end
 
   defp eventually(check, tries \\ 50) do
@@ -149,21 +162,6 @@ defmodule Clawswap.ClaudeWebTest do
         Process.sleep(100)
         eventually(check, tries - 1)
     end
-  end
-
-  # Opens a tab and waits for its page to load.
-  defp open(address, url) do
-    {:ok, {{_, 200, _}, _, _}} = :httpc.request(:put, {~c"http://#{address}/json/new?#{url}", [], ~c"text/plain", ""}, [], [])
-
-    eventually(fn ->
-      with {:ok, targets} <- ClaudeWeb.targets(),
-           tab when tab != nil <- Enum.find(targets, &(&1["url"] == url)),
-           {:ok, "complete"} <- ClaudeWeb.with_tab(tab, &ClaudeWeb.evaluate(&1, "document.readyState")) do
-        true
-      else
-        _ -> false
-      end
-    end)
   end
 
   defp free_port do

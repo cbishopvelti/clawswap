@@ -32,7 +32,8 @@ One daemon on port 27390 (for this machine, and the phones or tablets you [sign 
 all of them listed at `/`), and the Stream Deck's keys follow whichever project is selected, or are pinned to one.
 
 It's all Elixir: the daemon is an OTP app, its page is a [Hologram](https://hologram.page) page served by Phoenix,
-and the OpenDeck plugin is an Elixir script.
+and the OpenDeck plugin is an Elixir script. The one exception is the small Firefox extension the Claude Code keys use
+(`firefox/`): browsers only run JavaScript extensions, so it only passes the keys' commands on, and the daemon decides.
 
 **Docs: [cbishopvelti.github.io/clawswap](https://cbishopvelti.github.io/clawswap/)**
 

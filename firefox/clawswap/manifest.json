@@ -1,0 +1,20 @@
+{
+  "manifest_version": 2,
+  "name": "clawswap: Claude Code keys",
+  "version": "1.0.0",
+  "description": "Lets clawswap's Stream Deck keys press Claude Code's mic, send, clear and merge buttons, and attach a screenshot of your app, in this Firefox.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "claude-keys@clawswap.dev",
+      "strict_min_version": "115.0"
+    }
+  },
+  "permissions": ["tabs", "storage", "<all_urls>"],
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": true
+  },
+  "options_ui": {
+    "page": "options.html"
+  }
+}

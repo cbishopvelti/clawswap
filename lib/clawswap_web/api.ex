@@ -35,13 +35,22 @@ defmodule ClawswapWeb.Api do
                                             device's token back if it's still signed in, else a new one
                                             ({token, cookie, max_age}), for the app to set as that cookie
       POST /daemon/devices/forget {"token"} the app's sign-out: forgets that device
-      GET  /claude/web                      the Claude Code keys' view of the dev Chrome: {claude, app,
-                                            listening, pr} (Clawswap.ClaudeWeb.status/0)
-      POST /claude/voice                    starts or stops talking into the Claude Code tab's prompt
-      POST /claude/send                     stops talking and sends the prompt
+      GET  /claude/web                      the Claude Code keys' view of Firefox: {claude, app, listening,
+                                            pr} (Clawswap.ClaudeWeb.status/0), or {"error"}
+      POST /claude/voice                    presses Claude's mic button (starts or stops listening)
+      POST /claude/send                     presses Claude's Send button
+      POST /claude/clear                    empties the prompt
       POST /claude/merge                    merges the PR of the Claude Code tab's session
       POST /claude/screenshot               attaches a screenshot of the app's tab to the prompt
+      POST /claude/focus                    brings the Claude Code tab forward, the cursor in the prompt
+      POST /claude/next, /claude/previous   opens the next (or previous) thread in Claude's list
+      POST /claude/project                  opens the project's own chat (the coordinator's)
                                             (each 200 with what it did, or 422 {"error"}; this machine only)
+      GET  /claude/extension/events         for the Firefox extension: the keys' commands, as Server-Sent
+                                            Events ({id, op})
+      POST /claude/extension/report {...}   for the extension: what it sees ({claude, app, listening})
+      POST /claude/extension/done {"id", "ok", "result" | "error"}
+                                            for the extension: how a command went
       POST /daemon/projects {"cwd", "env"}  registers the project whose config is found from cwd, with the
                                             shell's environment (`clawswap up` and `clawswap watch` do);
                                             with "from_pane": true (watch), 410 for a project taken down
@@ -60,12 +69,24 @@ defmodule ClawswapWeb.Api do
   alias Clawswap.{Project, ProjectLog, Projects, Watcher}
 
   @project_paths ["/state", "/switch", "/pull", "/refresh", "/claude", "/walk", "/smee", "/focus", "/debug/screenshot.png"]
-  @claude_paths ["/claude/web", "/claude/voice", "/claude/send", "/claude/merge", "/claude/screenshot"]
-  @daemon_paths ["/projects", "/select", "/daemon", "/daemon/projects", "/daemon/devices", "/daemon/devices/forget", "/focus/events" | @claude_paths]
+  @claude_paths ["/claude/web", "/claude/voice", "/claude/send", "/claude/clear", "/claude/merge", "/claude/screenshot"] ++
+                  ["/claude/focus", "/claude/next", "/claude/previous", "/claude/project"]
+  # The Firefox extension's (firefox/): its command stream, its reports and its answers. A page may not call
+  # them, but the extension may: its origin is moz-extension://<id>.
+  @extension_paths ["/claude/extension/events", "/claude/extension/report", "/claude/extension/done"]
+  @daemon_paths [
+    "/projects",
+    "/select",
+    "/daemon",
+    "/daemon/projects",
+    "/daemon/devices",
+    "/daemon/devices/forget",
+    "/focus/events" | @claude_paths ++ @extension_paths
+  ]
   # For programs on this machine, never a browser: they run a config's code, or let a device in.
-  # And the Claude Code keys': they drive the dev Chrome and merge PRs.
+  # And the Claude Code keys': they drive Claude Code in Firefox and merge PRs.
   @machine_only [{:daemon, "/daemon/projects"}, {:daemon, "/daemon/devices"}, {:daemon, "/daemon/devices/forget"}] ++
-                  for(path <- @claude_paths, do: {:daemon, path})
+                  for(path <- @claude_paths ++ @extension_paths, do: {:daemon, path})
   # The log's stream says something this often, so a pane that went away is noticed.
   @log_beat_ms 15_000
 
@@ -102,8 +123,11 @@ defmodule ClawswapWeb.Api do
     own = ["http://localhost:#{port}", "http://127.0.0.1:#{port}"]
     origins = if is_map(project), do: MapSet.union(project.origins, MapSet.new(own)), else: MapSet.new(own)
 
+    extension = route in for(path <- @extension_paths, do: {:daemon, path}) and origin != nil and String.starts_with?(origin, "moz-extension://")
+
     allowed =
-      origin && (MapSet.member?(origins, origin) || moved_server_origin?(project, origin) || own_address_origin?(project, origin)) &&
+      origin &&
+        (extension || MapSet.member?(origins, origin) || moved_server_origin?(project, origin) || own_address_origin?(project, origin)) &&
         origin
 
     # With credentials: a page on another device sends its clawswap_device cookie (ClawswapWeb.ThisMachine).
@@ -119,7 +143,7 @@ defmodule ClawswapWeb.Api do
     peer = conn.assigns[:clawswap_peer] || :this_machine
 
     cond do
-      not ClawswapWeb.ThisMachine.own_host?(conn.host) || (origin && !allowed) || (origin && route in @machine_only) ->
+      not ClawswapWeb.ThisMachine.own_host?(conn.host) || (origin && !allowed) || (origin != nil and route in @machine_only and not extension) ->
         json(conn, 403, %{error: "Forbidden"})
 
       route in @machine_only and peer != :this_machine ->
@@ -179,6 +203,8 @@ defmodule ClawswapWeb.Api do
   defp dispatch(conn, {:daemon, "/daemon"}, _), do: json(conn, 200, %{clawswap: "daemon", port: Clawswap.Application.port(), pid: System.pid()})
   defp dispatch(conn, {:daemon, "/projects"}, _), do: json(conn, 200, %{projects: Projects.list(), selected: Projects.selected(), focused: Projects.focused()})
   defp dispatch(conn, {:daemon, "/focus/events"}, _) when conn.method == "GET", do: stream_focus(conn)
+
+  defp dispatch(conn, {:daemon, "/claude/extension/events"}, _) when conn.method == "GET", do: stream_commands(conn)
 
   defp dispatch(conn, {:daemon, "/claude/web"}, _) when conn.method == "GET" do
     case Clawswap.ClaudeWeb.status() do
@@ -248,10 +274,33 @@ defmodule ClawswapWeb.Api do
     end
   end
 
-  defp post(conn, {:daemon, "/claude/" <> key}, _body, _) when key in ["voice", "send", "merge", "screenshot"] do
-    fun = %{"voice" => :voice, "send" => :submit, "merge" => :merge, "screenshot" => :screenshot}[key]
+  defp post(conn, {:daemon, "/claude/extension/report"}, body, _) do
+    Clawswap.ClaudeWeb.report(body)
+    json(conn, 200, %{})
+  end
 
-    case apply(Clawswap.ClaudeWeb, fun, [[]]) do
+  defp post(conn, {:daemon, "/claude/extension/done"}, body, _) do
+    answer = if body["ok"] == true, do: {:ok, body["result"] || %{}}, else: {:error, to_string(body["error"] || "The extension couldn't")}
+    if is_integer(body["id"]), do: Clawswap.ClaudeWeb.done(body["id"], answer)
+    json(conn, 200, %{})
+  end
+
+  defp post(conn, {:daemon, "/claude/" <> key}, _body, _)
+       when key in ["voice", "send", "clear", "merge", "screenshot", "focus", "next", "previous", "project"] do
+    fun =
+      %{
+        "voice" => :voice,
+        "send" => :submit,
+        "clear" => :clear,
+        "merge" => :merge,
+        "screenshot" => :screenshot,
+        "focus" => :focus,
+        "next" => :next_thread,
+        "previous" => :previous_thread,
+        "project" => :project_chat
+      }[key]
+
+    case apply(Clawswap.ClaudeWeb, fun, []) do
       {:ok, done} -> json(conn, 200, done)
       {:error, message} -> json(conn, 422, %{error: if(is_binary(message), do: message, else: inspect(message))})
     end
@@ -372,6 +421,40 @@ defmodule ClawswapWeb.Api do
       :exit, _ -> halt(conn)
     after
       Registry.unregister(Clawswap.Listeners, Projects.focus_listeners())
+    end
+  end
+
+  # The keys' commands for the Firefox extension, as they come, until it goes. The newest stream gets them.
+  defp stream_commands(conn) do
+    :ok = Clawswap.ClaudeWeb.listen()
+
+    conn =
+      conn
+      |> put_resp_header("content-type", "text/event-stream")
+      |> put_resp_header("cache-control", "no-store")
+      |> send_chunked(200)
+
+    case chunk(conn, ": listening\n\n") do
+      {:ok, conn} -> command_loop(conn)
+      {:error, _} -> halt(conn)
+    end
+  end
+
+  defp command_loop(conn) do
+    receive do
+      {:claude_command, command} ->
+        case event(conn, command) do
+          {:ok, conn} -> command_loop(conn)
+          {:error, _} -> halt(conn)
+        end
+    after
+      Application.get_env(:clawswap, :events_beat_ms, @log_beat_ms) ->
+        with true <- Process.whereis(Clawswap.ClaudeWeb) != nil,
+             {:ok, conn} <- chunk(conn, ": beat\n\n") do
+          command_loop(conn)
+        else
+          _ -> halt(conn)
+        end
     end
   end
 

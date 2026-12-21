@@ -1,8 +1,8 @@
 {
   "Name": "clawswap",
-  "Description": "Switches a dev checkout's branch and restarts its servers, through the clawswap daemon; and drives Claude Code on the web.",
+  "Description": "Switches a dev checkout's branch and restarts its servers, through the clawswap daemon; and drives Claude Code on the web in Firefox.",
   "Author": "clawswap",
-  "Version": "2.2.0",
+  "Version": "2.5.0",
   "SDKVersion": 2,
   "CodePath": "bin/plugin",
   "Icon": "icons/branch",
@@ -88,7 +88,7 @@
     {
       "UUID": "dev.clawswap.voice",
       "Name": "Claude voice",
-      "Tooltip": "Talks into Claude Code's prompt in the dev Chrome; tap again to stop (needs clawswap up and clawswap browser)",
+      "Tooltip": "Presses Claude Code's mic button in Firefox: tap to talk, tap again to stop (needs clawswap up and clawswap's Firefox extension)",
       "Icon": "icons/voice",
       "States": [
         {
@@ -104,7 +104,7 @@
     {
       "UUID": "dev.clawswap.send",
       "Name": "Claude send",
-      "Tooltip": "Sends Claude Code's prompt in the dev Chrome (needs clawswap up and clawswap browser)",
+      "Tooltip": "Presses Claude Code's Send button in Firefox (needs clawswap up and clawswap's Firefox extension)",
       "Icon": "icons/send",
       "States": [
         {
@@ -118,9 +118,25 @@
       "PropertyInspectorPath": "pi/claude.html"
     },
     {
+      "UUID": "dev.clawswap.clear",
+      "Name": "Claude clear",
+      "Tooltip": "Empties Claude Code's prompt in Firefox (needs clawswap up and clawswap's Firefox extension)",
+      "Icon": "icons/clear",
+      "States": [
+        {
+          "Image": "icons/clear"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "pi/claude.html"
+    },
+    {
       "UUID": "dev.clawswap.merge",
       "Name": "Claude merge",
-      "Tooltip": "Hold to merge the PR of the Claude Code session in the dev Chrome (needs clawswap up and clawswap browser)",
+      "Tooltip": "Hold to merge the PR of the Claude Code session in Firefox (needs clawswap up and clawswap's Firefox extension)",
       "Icon": "icons/merge",
       "States": [
         {
@@ -136,11 +152,75 @@
     {
       "UUID": "dev.clawswap.screenshot",
       "Name": "Claude screenshot",
-      "Tooltip": "Attaches a screenshot of the app's tab to Claude Code's prompt in the dev Chrome (needs clawswap up and clawswap browser)",
+      "Tooltip": "Attaches a screenshot of your app's tab to Claude Code's prompt in Firefox (needs clawswap up and clawswap's Firefox extension)",
       "Icon": "icons/screenshot",
       "States": [
         {
           "Image": "icons/screenshot"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "pi/claude.html"
+    },
+    {
+      "UUID": "dev.clawswap.focus",
+      "Name": "Claude focus",
+      "Tooltip": "Brings the Claude Code tab in Firefox to the front, with the cursor in the prompt (needs clawswap up and clawswap's Firefox extension)",
+      "Icon": "icons/focus",
+      "States": [
+        {
+          "Image": "icons/focus"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "pi/claude.html"
+    },
+    {
+      "UUID": "dev.clawswap.previous-thread",
+      "Name": "Claude previous thread",
+      "Tooltip": "Opens the thread above in Claude Code's thread list, in Firefox (needs clawswap up and clawswap's Firefox extension)",
+      "Icon": "icons/previous-thread",
+      "States": [
+        {
+          "Image": "icons/previous-thread"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "pi/claude.html"
+    },
+    {
+      "UUID": "dev.clawswap.next-thread",
+      "Name": "Claude next thread",
+      "Tooltip": "Opens the next thread down Claude Code's thread list, in Firefox (needs clawswap up and clawswap's Firefox extension)",
+      "Icon": "icons/next-thread",
+      "States": [
+        {
+          "Image": "icons/next-thread"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "pi/claude.html"
+    },
+    {
+      "UUID": "dev.clawswap.project-chat",
+      "Name": "Claude project chat",
+      "Tooltip": "Opens the project's own chat (the coordinator's) in the Claude Code tab in Firefox (needs clawswap up and clawswap's Firefox extension)",
+      "Icon": "icons/project-chat",
+      "States": [
+        {
+          "Image": "icons/project-chat"
         }
       ],
       "Controllers": [

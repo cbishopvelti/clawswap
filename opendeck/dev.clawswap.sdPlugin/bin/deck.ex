@@ -5,10 +5,12 @@ defmodule Clawswap.Deck do
   "clawswap walkthrough" plays the checkout's walkthrough (the first one its branch added, else the first);
   "clawswap project" shows the selected project and selects the next one.
 
-  The Claude Code keys drive Claude Code on the web in the dev Chrome, through the daemon
-  (`Clawswap.ClaudeWeb`): "Claude voice" starts or stops talking into the prompt, "Claude send" sends it,
-  "Claude merge" merges the session's PR (held for half a second, so a knock doesn't), and "Claude
-  screenshot" attaches a screenshot of the app's tab. They follow no project: they serve the Claude Code tab.
+  The Claude Code keys drive Claude Code on the web in Firefox, through the daemon (`Clawswap.ClaudeWeb`)
+  and clawswap's Firefox extension: "Claude voice" presses Claude's mic button, "Claude send" sends the
+  prompt, "Claude clear" empties it, "Claude merge" merges the session's PR (held for half a second, so a
+  knock doesn't), "Claude screenshot" attaches a screenshot of the app's tab, "Claude focus" brings the
+  Claude Code tab forward with the cursor in the prompt, and "Claude next thread" / "Claude previous
+  thread" move through Claude's thread list, and "Claude project chat" opens the project's own chat. They follow no project: they serve the Claude Code tab.
 
   Each key follows the daemon's selected project, or is pinned to one by its `project` setting (the
   project's id, /p/<id>). Keys on the same project share its list. A key can name another daemon's URL
@@ -32,8 +34,13 @@ defmodule Clawswap.Deck do
   @claude_actions %{
     "dev.clawswap.voice" => :voice,
     "dev.clawswap.send" => :send,
+    "dev.clawswap.clear" => :clear,
     "dev.clawswap.merge" => :merge,
-    "dev.clawswap.screenshot" => :screenshot
+    "dev.clawswap.screenshot" => :screenshot,
+    "dev.clawswap.focus" => :focus,
+    "dev.clawswap.next-thread" => :next,
+    "dev.clawswap.previous-thread" => :previous,
+    "dev.clawswap.project-chat" => :project_chat
   }
   @claude_kinds Map.values(@claude_actions)
   @default_url "http://127.0.0.1:27390"
@@ -242,8 +249,13 @@ defmodule Clawswap.Deck do
       case kind do
         :voice -> %{title: "Voice", mark: "●", mark_colour: @muted}
         :send -> %{title: "Send", mark: "↵", mark_colour: @colours.current}
+        :clear -> %{title: "Clear", mark: "⌫", mark_colour: @colours.switching}
         :merge -> %{title: "Merge", mark: "⇥", mark_colour: "#a371f7"}
         :screenshot -> %{title: "Screenshot", mark: "▣", mark_colour: @colours.behind}
+        :focus -> %{title: "Claude", mark: "◎", mark_colour: @colours.behind}
+        :next -> %{title: "Next thread", mark: "↓", mark_colour: @muted}
+        :previous -> %{title: "Previous thread", mark: "↑", mark_colour: @muted}
+        :project_chat -> %{title: "Project chat", mark: "⌂", mark_colour: @colours.behind}
       end
 
     cond do
@@ -251,7 +263,7 @@ defmodule Clawswap.Deck do
         Map.put(look, :status, "Connecting")
 
       claude["error"] ->
-        Map.merge(look, %{status: "No dev Chrome", bar: @colours.failed})
+        Map.merge(look, %{status: "No Firefox", bar: @colours.failed})
 
       claude["claude"] == nil ->
         Map.put(look, :status, "No Claude tab")
@@ -262,8 +274,8 @@ defmodule Clawswap.Deck do
       kind == :voice ->
         Map.put(look, :status, "Tap to talk")
 
-      kind == :send ->
-        Map.put(look, :status, "to Claude")
+      kind in [:send, :clear] ->
+        Map.put(look, :status, "Prompt")
 
       kind == :merge and claude["pr"] ->
         Map.merge(look, %{number: claude["pr"]["number"], status: "Hold to merge"})
@@ -276,6 +288,12 @@ defmodule Clawswap.Deck do
 
       kind == :screenshot ->
         Map.put(look, :status, "No app tab")
+
+      kind == :focus ->
+        Map.put(look, :status, claude["claude"]["title"] || "")
+
+      true ->
+        look
     end
   end
 
@@ -399,7 +417,8 @@ defmodule Clawswap.Deck do
 
   # The Claude Code keys act as they go down (talking starts at once), except merge, which waits for the hold.
   defp on_message(%{"event" => "keyDown", "context" => context}, %{instances: instances} = s)
-       when is_map_key(instances, context) and :erlang.map_get(context, instances).kind in [:voice, :send, :screenshot] do
+       when is_map_key(instances, context) and
+              :erlang.map_get(context, instances).kind in [:voice, :send, :clear, :screenshot, :focus, :next, :previous, :project_chat] do
     claude_press(context, s)
   end
 
@@ -527,7 +546,20 @@ defmodule Clawswap.Deck do
 
   defp claude_press(context, s) do
     instance = s.instances[context]
-    path = %{voice: "/claude/voice", send: "/claude/send", merge: "/claude/merge", screenshot: "/claude/screenshot"}[instance.kind]
+
+    path =
+      %{
+        voice: "/claude/voice",
+        send: "/claude/send",
+        clear: "/claude/clear",
+        merge: "/claude/merge",
+        screenshot: "/claude/screenshot",
+        focus: "/claude/focus",
+        next: "/claude/next",
+        previous: "/claude/previous",
+        project_chat: "/claude/project"
+      }[instance.kind]
+
     request(context, {:pressed, instance.kind}, fn -> s.fetch.(:post, url_of(instance, s.url) <> path, %{}) end)
     s
   end
@@ -563,8 +595,9 @@ defmodule Clawswap.Deck do
     case answer do
       {:ok, status, body} when status in 200..299 ->
         # Nothing new: a tick, since the key doesn't change.
-        if (kind == :pull and get_in(body, ["switch", "phase"]) == "done") or kind in [:send, :merge, :screenshot],
-          do: s.send.(%{event: "showOk", context: context})
+        if (kind == :pull and get_in(body, ["switch", "phase"]) == "done") or
+             kind in [:send, :clear, :merge, :screenshot, :focus, :next, :previous, :project_chat],
+           do: s.send.(%{event: "showOk", context: context})
 
       {:ok, _, body} ->
         s.log.("clawswap: #{body["error"]}")

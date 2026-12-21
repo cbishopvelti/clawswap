@@ -24,6 +24,7 @@ defmodule Clawswap.CLI do
     {"daemon", "[stop]", 0, 1,
      "The daemon that runs every project's watcher, page and API (clawswap up starts it); stop stops it (--all: every project's session too)"},
     {"reload", "", 0, 0, "After changing clawswap: reinstall the OpenDeck plugin, restart OpenDeck, recompile, restart the daemon"},
+    {"firefox", "", 0, 0, "Package the Firefox extension the Claude Code keys need (an .xpi), and say how to install it"},
     {"opendeck", "", 0, 0, "Reinstall the OpenDeck plugins (clawswap's and this project's opendeck_plugins) and restart OpenDeck"},
     {"self-update", "", 0, 0, "Update clawswap itself: git pull its own checkout, then reload (--no-reload: just pull)"},
     {"self-pull", "", 0, 0, "Just git pull clawswap's own checkout (self-update --no-reload): clawswap reload starts using it"},
@@ -35,7 +36,7 @@ defmodule Clawswap.CLI do
   # Help groups the commands so the everyday ones come first. Setup is what you run once (or after
   # changing clawswap); internal is what the session runs for you. A command named in neither is everyday,
   # so a new row in @commands shows up there without touching this.
-  @setup ~w(doctor init completion layout reload opendeck self-update self-pull pull-self)
+  @setup ~w(doctor init completion layout reload opendeck firefox self-update self-pull pull-self)
   @internal ~w(watch daemon)
 
   for name <- @setup ++ @internal, !List.keymember?(@commands, name, 0) do
@@ -206,6 +207,7 @@ defmodule Clawswap.CLI do
   defp dispatch("smee", rest, opts), do: smee(List.first(rest), opts[:new] == true)
   defp dispatch("walk", names, opts), do: walk(names, opts)
   defp dispatch("browser", [], _), do: browser()
+  defp dispatch("firefox", [], _), do: firefox()
   defp dispatch("test", paths, opts), do: browser_tests(paths, opts)
   defp dispatch("layout", [], _), do: layout()
   defp dispatch("reload", [], _), do: reload()
@@ -1122,6 +1124,31 @@ defmodule Clawswap.CLI do
 
   # Opens the dev Chrome (its own profile, kept between runs, with a debugging port) at the first server, so
   # walkthroughs play in a tab of it rather than a window of their own.
+  # Zips firefox/clawswap into an .xpi in clawswap's cache, for the Stream Deck's Claude Code keys.
+  defp firefox do
+    source = Path.expand("../../firefox/clawswap", __DIR__)
+    cache = System.get_env("XDG_CACHE_HOME") || Path.expand("~/.cache")
+    xpi = Path.join([cache, "clawswap", "clawswap-claude-keys.xpi"])
+    File.mkdir_p!(Path.dirname(xpi))
+    File.rm(xpi)
+    files = for file <- File.ls!(source), do: String.to_charlist(file)
+    {:ok, _} = :zip.create(String.to_charlist(xpi), files, cwd: String.to_charlist(source))
+
+    IO.puts("""
+    The Firefox extension for the Claude Code keys: #{xpi}
+
+    Firefox only keeps an extension Mozilla has signed. Either:
+      * Sign it once as your own (unlisted, not on the store): addons.mozilla.org/developers, Submit a New
+        Add-on, "On your own", upload the .xpi, then install the signed file it gives you back.
+      * Or, in Firefox Developer Edition, Nightly or ESR: set xpinstall.signatures.required to false in
+        about:config, then open the .xpi in Firefox.
+      * Or, to try it until Firefox restarts: about:debugging, This Firefox, Load Temporary Add-on, and pick
+        #{Path.join(source, "manifest.json")}.
+
+    Then open Claude Code (claude.ai/code) in a tab, and the keys follow it. See https://cbishopvelti.github.io/clawswap/opendeck.html#claude-web
+    """)
+  end
+
   defp browser do
     project = project!()
     cache = System.get_env("XDG_CACHE_HOME") || Path.expand("~/.cache")
