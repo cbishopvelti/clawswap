@@ -140,7 +140,10 @@ add-on (it isn't on the store, and nobody else sees it), then opens it in Firefo
 <a href="https://addons.mozilla.org/developers/addon/api/key/">addons.mozilla.org's API key page</a> (sign in or make a
 free account, then Generate new credentials) and paste its JWT issuer and JWT secret. They're kept in
 <code>~/.config/clawswap/mozilla-api.json</code>, readable only by you; <code>WEB_EXT_API_KEY</code> and
-<code>WEB_EXT_API_SECRET</code> in the environment are used instead when set. Signing takes a minute or two. Run it
+<code>WEB_EXT_API_SECRET</code> in the environment are used instead when set. Signing often takes a minute or two, but
+Mozilla can hold a new add-on for a person to review, which can take hours or days (its status is on
+<a href="https://addons.mozilla.org/developers/addons">your add-ons page</a>). clawswap waits 15 minutes, then stops;
+running it again picks up the version that's waiting rather than sending another, and downloads it once it's signed. Run it
 again after clawswap updates the extension: an unchanged extension reuses the last signed copy, and a changed one is
 signed as a newer version, which Firefox takes as an update. <code>--no-open</code> only prints where the signed copy
 is.</p>

@@ -107,6 +107,10 @@ defmodule Clawswap.Firefox do
   A signed copy of the extension: the last one, if the extension's files haven't changed since, else a new
   one from Mozilla. `{:ok, path, :kept | :signed}` or `{:error, message}`.
 
+  Mozilla can hold a new add-on for a person to review, which can take days. Waiting gives up after
+  `:timeout`, and the version stays noted as waiting: signing the same files again picks that version up
+  (and downloads it once Mozilla has signed it) rather than uploading another.
+
   Options: `:source`, `:dir` (where the copies go, clawswap's cache), `:api` (the API's base URL),
   `:interval` and `:timeout` (milliseconds, for the waits), `:time` (seconds, for the version) and `:log`
   (a one-argument function told each step).
@@ -117,43 +121,114 @@ defmodule Clawswap.Firefox do
     log = Keyword.get(opts, :log, fn _ -> :ok end)
     hash = hash(source)
     state_file = Path.join(dir, "firefox-signed.json")
+    File.mkdir_p!(dir)
 
-    case kept(state_file, hash) do
-      {:ok, path} ->
-        {:ok, path, :kept}
+    client = %{
+      api: Keyword.get(opts, :api, System.get_env("CLAWSWAP_AMO_API") || @api),
+      key: key,
+      secret: secret,
+      interval: Keyword.get(opts, :interval, 2_000),
+      timeout: Keyword.get(opts, :timeout, 900_000),
+      log: log,
+      time: Keyword.get(opts, :time, System.os_time(:second))
+    }
 
-      :none ->
-        client = %{
-          api: Keyword.get(opts, :api, System.get_env("CLAWSWAP_AMO_API") || @api),
-          key: key,
-          secret: secret,
-          interval: Keyword.get(opts, :interval, 2_000),
-          timeout: Keyword.get(opts, :timeout, 600_000)
-        }
+    case state(state_file, hash) do
+      %{"file" => file} when is_binary(file) ->
+        {:ok, file, :kept}
 
-        version = signed_version(manifest(source)["version"], Keyword.get(opts, :time, System.os_time(:second)))
-        files = for {name, data} <- files(source), do: {name, if(name == "manifest.json", do: with_version(data, version), else: data)}
-        upload = zip(Path.join(dir, "clawswap-claude-keys-#{version}.unsigned.xpi"), files)
-        signed = Path.join(dir, "clawswap-claude-keys-#{version}.xpi")
+      %{"version" => version, "version_id" => version_id} ->
+        log.("Version #{version} is already with Mozilla; checking on it")
+        finish(client, state_file, hash, id(source), version, version_id, Path.join(dir, "clawswap-claude-keys-#{version}.xpi"))
 
-        with {:ok, uuid} <- upload(client, upload, log),
-             {:ok, version_id} <- submit(client, id(source), uuid, log),
-             {:ok, url} <- wait_signed(client, id(source), version_id, log),
-             :ok <- download(client, url, signed) do
-          File.rm(upload)
-          File.write!(state_file, Jason.encode!(%{hash: hash, file: signed, version: version}))
-          {:ok, signed, :signed}
+      :other ->
+        upload_and_finish(client, source, dir, state_file, hash)
+
+      nil ->
+        case waiting(client, id(source)) do
+          {version, version_id} ->
+            log.("Version #{version} is already waiting for Mozilla; checking on it rather than sending another")
+            File.write!(state_file, Jason.encode!(%{hash: hash, version: version, version_id: version_id}))
+            finish(client, state_file, hash, id(source), version, version_id, Path.join(dir, "clawswap-claude-keys-#{version}.xpi"))
+
+          nil ->
+            upload_and_finish(client, source, dir, state_file, hash)
         end
     end
   end
 
-  defp kept(state_file, hash) do
+  defp upload_and_finish(client, source, dir, state_file, hash) do
+    log = client.log
+
+    version = signed_version(manifest(source)["version"], client.time)
+    files = for {name, data} <- files(source), do: {name, if(name == "manifest.json", do: with_version(data, version), else: data)}
+    upload = zip(Path.join(dir, "clawswap-claude-keys-#{version}.unsigned.xpi"), files)
+
+    with {:ok, uuid} <- upload(client, upload, log),
+         {:ok, version_id} <- submit(client, id(source), uuid, log) do
+      File.rm(upload)
+      File.write!(state_file, Jason.encode!(%{hash: hash, version: version, version_id: version_id}))
+      finish(client, state_file, hash, id(source), version, version_id, Path.join(dir, "clawswap-claude-keys-#{version}.xpi"))
+    end
+  end
+
+  # The add-on's latest unlisted version, as `{version, id}`, if it's still waiting for Mozilla's review
+  # (sent by an earlier run that gave up waiting, or that clawswap didn't note); nil otherwise, or when
+  # there's no such add-on yet.
+  defp waiting(client, id) do
+    case call(client, :get, "addons/addon/#{id}/", nil, "Looking up the add-on") do
+      {:ok, %{"latest_unlisted_version" => %{"id" => version_id, "version" => version, "file" => %{"status" => "unreviewed"}}}} ->
+        {version, version_id}
+
+      _ ->
+        nil
+    end
+  end
+
+  # Waits for Mozilla to sign the version, downloads it and notes it as the signed copy. If Mozilla
+  # turned it down, forgets it, so the next try uploads again.
+  defp finish(client, state_file, hash, id, version, version_id, signed) do
+    case wait_signed(client, id, version_id) do
+      {:ok, url} ->
+        with :ok <- download(client, url, signed) do
+          File.write!(state_file, Jason.encode!(%{hash: hash, file: signed, version: version}))
+          {:ok, signed, :signed}
+        end
+
+      {:error, :timeout} ->
+        {:error,
+         """
+         Mozilla hasn't signed version #{version} yet: it's waiting for review, which for a new add-on can \
+         be a person's and take hours or days. Its status is on https://addons.mozilla.org/developers/addons \
+         (clawswap: Claude Code keys). Run clawswap firefox --sign again later: it picks this version up \
+         rather than sending another.\
+         """}
+
+      {:error, :disabled} ->
+        File.rm(state_file)
+
+        {:error,
+         "Mozilla turned down version #{version} instead of signing it; https://addons.mozilla.org/developers/addons says why (and an email from Mozilla should)"}
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
+  # What the state file notes for these files: the signed copy (if it's still there), or the version
+  # waiting for Mozilla. :other when it notes other files (so a version waiting for Mozilla isn't these
+  # files), nil when there's nothing.
+  defp state(state_file, hash) do
     with {:ok, json} <- File.read(state_file),
-         {:ok, %{"hash" => ^hash, "file" => file}} <- Jason.decode(json),
-         true <- File.regular?(file) do
-      {:ok, file}
+         {:ok, %{"hash" => noted} = state} <- Jason.decode(json) do
+      case state do
+        _ when noted != hash -> :other
+        %{"file" => file} -> if File.regular?(file), do: state, else: :other
+        %{"version_id" => _} -> state
+        _ -> nil
+      end
     else
-      _ -> :none
+      _ -> nil
     end
   end
 
@@ -173,11 +248,14 @@ defmodule Clawswap.Firefox do
     with {:ok, %{"uuid" => uuid}} <- call(client, :post, "addons/upload/", {"multipart/form-data; boundary=#{boundary}", body}, "Uploading it") do
       log.("Waiting for Mozilla to check it")
 
-      poll(client, "addons/upload/#{uuid}/", "Mozilla's check", fn
-        %{"processed" => true, "valid" => true} -> {:done, uuid}
-        %{"processed" => true} = upload -> {:error, "Mozilla turned it down:\n" <> problems(upload)}
-        _ -> :wait
-      end)
+      checked =
+        poll(client, "addons/upload/#{uuid}/", "Mozilla's check", fn
+          %{"processed" => true, "valid" => true} -> {:done, uuid}
+          %{"processed" => true} = upload -> {:error, "Mozilla turned it down:\n" <> problems(upload)}
+          _ -> :wait
+        end)
+
+      with {:error, :timeout} <- checked, do: {:error, "Mozilla didn't finish checking the upload in time; try again later"}
     end
   end
 
@@ -203,16 +281,18 @@ defmodule Clawswap.Firefox do
     end
   end
 
-  defp wait_signed(client, id, version_id, log) do
-    log.("Waiting for Mozilla to sign it (usually a minute or two)")
+  defp wait_signed(client, id, version_id) do
+    client.log.("Waiting for Mozilla to sign it (often a minute or two; a new add-on can wait for a person's review)")
 
     poll(client, "addons/addon/#{id}/versions/#{version_id}/", "Signing", fn
       %{"file" => %{"status" => "public", "url" => url}} when is_binary(url) -> {:done, url}
-      %{"file" => %{"status" => "disabled"}} -> {:error, "Mozilla disabled this version instead of signing it"}
+      %{"file" => %{"status" => "disabled"}} -> {:error, :disabled}
       _ -> :wait
     end)
   end
 
+  # Asks again every interval until `check` says done or failed; `{:error, :timeout}` after the timeout.
+  # Says how long it's been each minute.
   defp poll(client, path, what, check, waited \\ 0) do
     with {:ok, body} <- call(client, :get, path, nil, what) do
       case check.(body) do
@@ -223,11 +303,13 @@ defmodule Clawswap.Firefox do
           error
 
         :wait when waited >= client.timeout ->
-          {:error, "#{what} didn't finish in #{div(client.timeout, 1000)}s; try again later"}
+          {:error, :timeout}
 
         :wait ->
           Process.sleep(client.interval)
-          poll(client, path, what, check, waited + client.interval)
+          waited = waited + client.interval
+          if div(waited, 60_000) > div(waited - client.interval, 60_000), do: client.log.("  still waiting (#{div(waited, 60_000)} min)")
+          poll(client, path, what, check, waited)
       end
     end
   end
