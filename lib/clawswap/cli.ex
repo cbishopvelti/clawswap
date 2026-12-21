@@ -1168,13 +1168,22 @@ defmodule Clawswap.CLI do
         IO.puts("""
         Installed the Claude Code keys' extension from #{Clawswap.Firefox.source()}
         in the Firefox profile #{folder}, and let it load unsigned there.
+        """)
 
-        Restart Firefox Developer Edition (quit it fully, then open it). If its menu (≡) says a new add-on
-        was added, enable it. From then on, clawswap self-update updates it too: it reloads itself from the
-        checkout when the daemon restarts with new extension files. Open Claude Code (claude.ai/code) in a
-        tab of it, and the keys follow it.
+        restart = Clawswap.Firefox.running(folder) == nil or yes?("Restart Firefox Developer Edition now, so it loads it?")
 
-        Only Developer Edition, Nightly and ESR load an unsigned extension; release Firefox ignores it.
+        case restart && Clawswap.Firefox.restart(folder) do
+          {:ok, :restarted} -> IO.puts("Restarted Firefox Developer Edition.")
+          {:ok, :started} -> IO.puts("Started Firefox Developer Edition.")
+          {:error, message} -> IO.puts("Couldn't restart Firefox Developer Edition (#{message}): quit it and open it again.")
+          false -> IO.puts("It loads the next time Firefox Developer Edition starts.")
+        end
+
+        IO.puts("""
+
+        Open Claude Code (claude.ai/code) in a tab of it, and the keys follow it. From now on, clawswap
+        self-update updates the extension too: it reloads itself from the checkout when the daemon restarts
+        with new extension files. (Only Developer Edition, Nightly and ESR load an unsigned extension.)
         """)
 
       {:error, message} ->
