@@ -107,6 +107,11 @@ defmodule Clawswap.FirefoxExtensionTest do
 
     assert {:ok, %{"typed" => "merge"}} = ClaudeWeb.type("merge")
     assert page.("document.getElementById('prompt').innerText.replace(/\\u00a0/g, ' ').trim()") == "merge"
+
+    # A words key set to send straight away: typed after what's there, and sent.
+    assert {:ok, %{"typed" => "it", "sent" => true}} = ClaudeWeb.type_and_send("it")
+    assert page.("window.sent.map((t) => t.replace(/\\u00a0/g, ' '))") == ["look at this screenshot", "merge it"]
+    assert page.("document.getElementById('prompt').innerText.trim()") == ""
     assert page.("window.merged") == nil
     refute page.("window.stoppedResponse")
 
@@ -134,7 +139,7 @@ defmodule Clawswap.FirefoxExtensionTest do
 
     # An update to the checkout, then the daemon's restart (as clawswap self-update does).
     background = Path.join(c.extension, "background.js")
-    File.write!(background, String.replace(File.read!(background), "[command.words.trim()]", ~s(["reloaded"])))
+    File.write!(background, String.replace(File.read!(background), "[words, command.send === true]", ~s(["reloaded"])))
     stop_supervised!(:daemon)
     start_supervised!({Bandit, plug: ClawswapWeb.Api, ip: {127, 0, 0, 1}, port: c.daemon, startup_log: false}, id: :daemon)
 
