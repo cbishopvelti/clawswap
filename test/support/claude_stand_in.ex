@@ -5,9 +5,18 @@ defmodule Clawswap.Test.ClaudeStandIn do
   input. What the buttons did shows in window.sent, window.files, window.merged and window.stoppedResponse.
   """
 
+  @doc "The stand-in pages, by file name: the session the tests open (`session_abc123.html`) and its neighbours in the thread list."
+  def pages, do: %{"session_first1.html" => html(), "session_abc123.html" => html(), "session_last99.html" => html()}
+
   def html do
     """
     <!doctype html><html><body>
+    <nav id="threads">
+      <a href="session_first1.html">First thread</a>
+      <a href="session_abc123.html">This thread</a>
+      <a href="session_last99.html">Last thread</a>
+      <a href="https://example.com/elsewhere">Not a thread</a>
+    </nav>
     <div id="prompt" contenteditable="true" style="min-height:40px"></div>
     <button id="mic" aria-label="Start dictation">🎤</button>
     <button id="stop-response" aria-label="Stop response" onclick="window.stoppedResponse = true">■</button>

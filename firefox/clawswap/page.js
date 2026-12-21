@@ -122,7 +122,54 @@
     return { clicked: label(button) };
   };
 
-  window.clawswapPage = { voice, send, clear, attach, click_merge, listening: async () => listening() };
+  // Puts the cursor at the end of the prompt.
+  const focus = async () => {
+    const box = prompt();
+    if (!box) throw new Error("No prompt box in the Claude Code tab");
+    box.focus();
+    if (box.tagName === "TEXTAREA") {
+      box.setSelectionRange(box.value.length, box.value.length);
+    } else {
+      const range = document.createRange();
+      range.selectNodeContents(box);
+      range.collapse(false);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    return { focused: true };
+  };
+
+  // Claude's list of threads: the page's links to a session or a project thread, in the order they show,
+  // and which of them is open (the one whose ids are in the address, or marked current).
+  const ids = (url) => new Set(url.match(/\b(?:session|cmsg)_[A-Za-z0-9]+/g) || []);
+  const threads = () => {
+    const seen = new Set();
+    return [...document.querySelectorAll("a[href]")].filter((a) => {
+      const href = a.href;
+      if (!visible(a) || seen.has(href) || !/\/code\/(session_\w+|project\/[^#]*[?&]thread=)/.test(href)) return false;
+      seen.add(href);
+      return true;
+    });
+  };
+  const current = (list) => {
+    const here = ids(location.href);
+    const marked = list.findIndex((a) => a.getAttribute("aria-current") === "page");
+    return marked >= 0 ? marked : list.findIndex((a) => [...ids(a.href)].some((id) => here.has(id)));
+  };
+
+  // Opens the thread `step` places down Claude's list (-1: the one above). With none open, the first.
+  const thread = async (step) => {
+    const list = threads();
+    if (list.length === 0) throw new Error("No thread list in the Claude Code tab");
+    const at = current(list);
+    const target = at < 0 ? list[0] : list[at + step];
+    if (!target) throw new Error(step > 0 ? "This is the last thread" : "This is the first thread");
+    target.click();
+    return { thread: label(target) };
+  };
+
+  window.clawswapPage = { voice, send, clear, attach, click_merge, focus, thread, listening: async () => listening() };
 
   if (typeof browser !== "undefined" && browser.runtime && browser.runtime.onMessage) {
     browser.runtime.onMessage.addListener((message) => {

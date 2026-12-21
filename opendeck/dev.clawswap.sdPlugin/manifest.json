@@ -2,7 +2,7 @@
   "Name": "clawswap",
   "Description": "Switches a dev checkout's branch and restarts its servers, through the clawswap daemon; and drives Claude Code on the web in Firefox.",
   "Author": "clawswap",
-  "Version": "2.3.0",
+  "Version": "2.4.0",
   "SDKVersion": 2,
   "CodePath": "bin/plugin",
   "Icon": "icons/branch",
@@ -157,6 +157,54 @@
       "States": [
         {
           "Image": "icons/screenshot"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "pi/claude.html"
+    },
+    {
+      "UUID": "dev.clawswap.focus",
+      "Name": "Claude focus",
+      "Tooltip": "Brings the Claude Code tab in Firefox to the front, with the cursor in the prompt (needs clawswap up and clawswap's Firefox extension)",
+      "Icon": "icons/focus",
+      "States": [
+        {
+          "Image": "icons/focus"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "pi/claude.html"
+    },
+    {
+      "UUID": "dev.clawswap.previous-thread",
+      "Name": "Claude previous thread",
+      "Tooltip": "Opens the thread above in Claude Code's thread list, in Firefox (needs clawswap up and clawswap's Firefox extension)",
+      "Icon": "icons/previous-thread",
+      "States": [
+        {
+          "Image": "icons/previous-thread"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "pi/claude.html"
+    },
+    {
+      "UUID": "dev.clawswap.next-thread",
+      "Name": "Claude next thread",
+      "Tooltip": "Opens the next thread down Claude Code's thread list, in Firefox (needs clawswap up and clawswap's Firefox extension)",
+      "Icon": "icons/next-thread",
+      "States": [
+        {
+          "Image": "icons/next-thread"
         }
       ],
       "Controllers": [

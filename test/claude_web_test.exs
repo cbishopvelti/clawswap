@@ -61,6 +61,12 @@ defmodule Clawswap.ClaudeWebUnitTest do
     assert_received {:command, "send"}
     assert {200, %{}} = api(:post, "/claude/clear", %{})
     assert_received {:command, "clear"}
+    assert {200, _} = api(:post, "/claude/focus", %{})
+    assert_received {:command, "focus"}
+    assert {200, _} = api(:post, "/claude/next", %{})
+    assert_received {:command, "next_thread"}
+    assert {200, _} = api(:post, "/claude/previous", %{})
+    assert_received {:command, "previous_thread"}
     assert {422, %{"error" => "No other tab to take a screenshot of"}} = api(:post, "/claude/screenshot", %{})
   end
 

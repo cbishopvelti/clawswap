@@ -107,8 +107,8 @@ drives</a>.</p>
 <code>clawswap walk</code>: the first one the branch added or changed, else the first one. The key shows its name, the
 step it's on while it plays (amber), and then whether it ran to the end (green) or failed (red).</p>
 
-<h2 id="claude-web">Claude Code on the web: voice, send, clear, merge, screenshot</h2>
-<p>Five keys drive <a href="https://claude.ai/code">Claude Code on the web</a> in your everyday Firefox, through
+<h2 id="claude-web">Claude Code on the web: voice, send, clear, merge, screenshot, threads</h2>
+<p>Eight keys drive <a href="https://claude.ai/code">Claude Code on the web</a> in your everyday Firefox, through
 clawswap's Firefox extension (<code>firefox/clawswap</code>). The extension keeps a link open to the daemon: a key
 press goes to it, and it does the work in the Claude Code tab you used last. The keys follow no project.</p>
 <table>
@@ -124,6 +124,11 @@ press goes to it, and it does the work in the Claude Code tab you used last. The
     matches, it presses the page's own Merge button, if it shows one.</td></tr>
   <tr><td><strong>Claude screenshot</strong></td><td>Takes a screenshot of the tab you used last that isn't Claude's (the app
     you're working on; the key shows its title) and attaches it to the prompt, ready to send with what you say about it.</td></tr>
+  <tr><td><strong>Claude focus</strong></td><td>Brings the Claude Code tab (and its window) to the front, with the cursor in
+    the prompt. The key shows the thread's title.</td></tr>
+  <tr><td><strong>Claude previous thread</strong>, <strong>Claude next thread</strong></td><td>Open the thread above or
+    below the open one in Claude's thread list (the page's links to sessions and project threads, in the order they
+    show), and bring the tab forward.</td></tr>
 </table>
 <h3 id="firefox-extension">Installing the Firefox extension</h3>
 <pre><code>clawswap firefox</code></pre>

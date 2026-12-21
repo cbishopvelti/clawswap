@@ -28,6 +28,12 @@ async function page(tab, op, args = []) {
   return browser.tabs.sendMessage(tab.id, { clawswap: op, args });
 }
 
+// Brings a tab to the front of its window, and the window to the front.
+async function show(tab) {
+  await browser.tabs.update(tab.id, { active: true });
+  await browser.windows.update(tab.windowId, { focused: true });
+}
+
 async function run(op) {
   const { claude, app } = await tabs();
   if (!claude) throw new Error("No Claude Code tab in Firefox");
@@ -38,6 +44,13 @@ async function run(op) {
     case "clear":
     case "click_merge":
       return page(claude, op);
+    case "focus":
+      await show(claude);
+      return page(claude, "focus");
+    case "next_thread":
+    case "previous_thread":
+      await show(claude);
+      return page(claude, "thread", [op === "next_thread" ? 1 : -1]);
     case "screenshot": {
       if (!app) throw new Error("No other tab to take a screenshot of");
       const image = await browser.tabs.captureTab(app.id, { format: "png" });

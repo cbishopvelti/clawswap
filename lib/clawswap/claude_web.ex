@@ -66,6 +66,15 @@ defmodule Clawswap.ClaudeWeb do
   @doc "Empties the prompt (and stops the mic, dropping what it heard)."
   def clear(server \\ __MODULE__), do: command(server, "clear")
 
+  @doc "Brings the Claude Code tab to the front, with the cursor in the prompt."
+  def focus(server \\ __MODULE__), do: command(server, "focus")
+
+  @doc "Opens the next thread down Claude's thread list."
+  def next_thread(server \\ __MODULE__), do: command(server, "next_thread")
+
+  @doc "Opens the thread above in Claude's thread list."
+  def previous_thread(server \\ __MODULE__), do: command(server, "previous_thread")
+
   @doc "Attaches a screenshot of the app's tab (the last used that isn't Claude's) to the prompt."
   def screenshot(server \\ __MODULE__), do: command(server, "screenshot")
 

@@ -15,7 +15,7 @@ defmodule Clawswap.FirefoxExtensionTest do
   setup do
     dir = Path.join(System.tmp_dir!(), "clawswap-firefox-#{System.unique_integer([:positive])}")
     File.mkdir_p!(Path.join(dir, "code"))
-    File.write!(Path.join(dir, "code/session_abc123.html"), ClaudeStandIn.html())
+    for {name, html} <- ClaudeStandIn.pages(), do: File.write!(Path.join([dir, "code", name]), html)
     File.write!(Path.join(dir, "app.html"), "<!doctype html><title>The app</title><body style='background:#c33'><h1>The app</h1>")
 
     # The pages, over http: newer Firefox won't let an extension into a file: tab.
@@ -42,21 +42,15 @@ defmodule Clawswap.FirefoxExtensionTest do
     user_pref("datareporting.policy.dataSubmissionEnabled", false);
     user_pref("browser.aboutwelcome.enabled", false);
     user_pref("marionette.port", #{marionette});
-    user_pref("devtools.console.stdout.chrome", true);
-    user_pref("devtools.console.stdout.content", true);
     """)
 
     port = free_port()
     firefox = System.get_env("CLAWSWAP_FIREFOX") || System.find_executable("firefox") || flunk("No Firefox: put it on the PATH or set CLAWSWAP_FIREFOX")
     args = ["--headless", "--remote-debugging-port", "#{port}", "--profile", profile, "--no-remote", "--marionette", "about:blank"]
-    log = Path.join(dir, "firefox.log")
-    firefox_port = Port.open({:spawn_executable, "/bin/sh"}, [:binary, :exit_status, args: ["-c", ~s(exec "$0" "$@" >"#{log}" 2>&1), firefox | args]])
+    firefox_port = Port.open({:spawn_executable, "/bin/sh"}, [:binary, :exit_status, args: ["-c", ~s(exec "$0" "$@" >/dev/null 2>&1), firefox | args]])
     {:os_pid, os_pid} = Port.info(firefox_port, :os_pid)
 
     on_exit(fn ->
-      # The end of Firefox's own output (the extension's errors among it), to see why when this fails.
-      with {:ok, text} <- File.read(log), do: IO.puts(:stderr, text |> String.split("\n") |> Enum.take(-40) |> Enum.join("\n"))
-
       System.cmd("kill", ["#{os_pid}"])
       File.rm_rf(dir)
     end)
@@ -111,6 +105,21 @@ defmodule Clawswap.FirefoxExtensionTest do
     assert {:ok, %{"clicked" => "Merge pull request"}} = ClaudeWeb.merge(ClaudeWeb, views: [])
     assert page.("window.merged") == true
     refute page.("window.stoppedResponse")
+
+    assert {:ok, %{"focused" => true}} = ClaudeWeb.focus()
+    assert page.("document.activeElement.id") == "prompt"
+
+    assert {:ok, %{"thread" => "Last thread"}} = ClaudeWeb.next_thread()
+
+    eventually(
+      fn ->
+        url = get_in(ClaudeWeb.status(ClaudeWeb, views: []), [:claude, "url"]) || ""
+        String.ends_with?(url, "/session_last99.html")
+      end,
+      100
+    )
+
+    assert {:ok, %{"thread" => "This thread"}} = ClaudeWeb.previous_thread()
   end
 
   # Opens a tab at `url`, waits for it to load, and returns its browsing context.

@@ -8,8 +8,9 @@ defmodule Clawswap.Deck do
   The Claude Code keys drive Claude Code on the web in Firefox, through the daemon (`Clawswap.ClaudeWeb`)
   and clawswap's Firefox extension: "Claude voice" presses Claude's mic button, "Claude send" sends the
   prompt, "Claude clear" empties it, "Claude merge" merges the session's PR (held for half a second, so a
-  knock doesn't), and "Claude screenshot" attaches a screenshot of the app's tab. They follow no project:
-  they serve the Claude Code tab.
+  knock doesn't), "Claude screenshot" attaches a screenshot of the app's tab, "Claude focus" brings the
+  Claude Code tab forward with the cursor in the prompt, and "Claude next thread" / "Claude previous
+  thread" move through Claude's thread list. They follow no project: they serve the Claude Code tab.
 
   Each key follows the daemon's selected project, or is pinned to one by its `project` setting (the
   project's id, /p/<id>). Keys on the same project share its list. A key can name another daemon's URL
@@ -35,7 +36,10 @@ defmodule Clawswap.Deck do
     "dev.clawswap.send" => :send,
     "dev.clawswap.clear" => :clear,
     "dev.clawswap.merge" => :merge,
-    "dev.clawswap.screenshot" => :screenshot
+    "dev.clawswap.screenshot" => :screenshot,
+    "dev.clawswap.focus" => :focus,
+    "dev.clawswap.next-thread" => :next,
+    "dev.clawswap.previous-thread" => :previous
   }
   @claude_kinds Map.values(@claude_actions)
   @default_url "http://127.0.0.1:27390"
@@ -247,6 +251,9 @@ defmodule Clawswap.Deck do
         :clear -> %{title: "Clear", mark: "⌫", mark_colour: @colours.switching}
         :merge -> %{title: "Merge", mark: "⇥", mark_colour: "#a371f7"}
         :screenshot -> %{title: "Screenshot", mark: "▣", mark_colour: @colours.behind}
+        :focus -> %{title: "Claude", mark: "◎", mark_colour: @colours.behind}
+        :next -> %{title: "Next thread", mark: "↓", mark_colour: @muted}
+        :previous -> %{title: "Previous thread", mark: "↑", mark_colour: @muted}
       end
 
     cond do
@@ -279,6 +286,12 @@ defmodule Clawswap.Deck do
 
       kind == :screenshot ->
         Map.put(look, :status, "No app tab")
+
+      kind == :focus ->
+        Map.put(look, :status, claude["claude"]["title"] || "")
+
+      true ->
+        look
     end
   end
 
@@ -402,7 +415,7 @@ defmodule Clawswap.Deck do
 
   # The Claude Code keys act as they go down (talking starts at once), except merge, which waits for the hold.
   defp on_message(%{"event" => "keyDown", "context" => context}, %{instances: instances} = s)
-       when is_map_key(instances, context) and :erlang.map_get(context, instances).kind in [:voice, :send, :clear, :screenshot] do
+       when is_map_key(instances, context) and :erlang.map_get(context, instances).kind in [:voice, :send, :clear, :screenshot, :focus, :next, :previous] do
     claude_press(context, s)
   end
 
@@ -530,7 +543,19 @@ defmodule Clawswap.Deck do
 
   defp claude_press(context, s) do
     instance = s.instances[context]
-    path = %{voice: "/claude/voice", send: "/claude/send", clear: "/claude/clear", merge: "/claude/merge", screenshot: "/claude/screenshot"}[instance.kind]
+
+    path =
+      %{
+        voice: "/claude/voice",
+        send: "/claude/send",
+        clear: "/claude/clear",
+        merge: "/claude/merge",
+        screenshot: "/claude/screenshot",
+        focus: "/claude/focus",
+        next: "/claude/next",
+        previous: "/claude/previous"
+      }[instance.kind]
+
     request(context, {:pressed, instance.kind}, fn -> s.fetch.(:post, url_of(instance, s.url) <> path, %{}) end)
     s
   end
@@ -566,7 +591,7 @@ defmodule Clawswap.Deck do
     case answer do
       {:ok, status, body} when status in 200..299 ->
         # Nothing new: a tick, since the key doesn't change.
-        if (kind == :pull and get_in(body, ["switch", "phase"]) == "done") or kind in [:send, :clear, :merge, :screenshot],
+        if (kind == :pull and get_in(body, ["switch", "phase"]) == "done") or kind in [:send, :clear, :merge, :screenshot, :focus, :next, :previous],
           do: s.send.(%{event: "showOk", context: context})
 
       {:ok, _, body} ->

@@ -15,7 +15,8 @@ defmodule Clawswap.ClaudeWebPageTest do
   setup do
     dir = Path.join(System.tmp_dir!(), "clawswap-claude-page-#{System.unique_integer([:positive])}")
     File.mkdir_p!(dir)
-    File.write!(Path.join(dir, "claude.html"), Clawswap.Test.ClaudeStandIn.html())
+    File.mkdir_p!(Path.join(dir, "code"))
+    for {name, html} <- Clawswap.Test.ClaudeStandIn.pages(), do: File.write!(Path.join([dir, "code", name]), html)
     File.write!(Path.join(dir, "nomic.html"), "<!doctype html><div contenteditable='true'>x</div>")
 
     port = free_port()
@@ -49,7 +50,7 @@ defmodule Clawswap.ClaudeWebPageTest do
   end
 
   test "voice presses Claude's mic button, and again to stop it; what it heard comes into the prompt", c do
-    tab = open(c, "claude.html")
+    tab = open(c, "code/session_abc123.html")
     assert call(tab, "voice") == %{"listening" => true}
     assert js(tab, "document.getElementById('mic').getAttribute('aria-label')") == "Stop dictation"
     assert call(tab, "listening") == true
@@ -59,7 +60,7 @@ defmodule Clawswap.ClaudeWebPageTest do
   end
 
   test "send presses Claude's Send button", c do
-    tab = open(c, "claude.html")
+    tab = open(c, "code/session_abc123.html")
     js(tab, "document.getElementById('prompt').textContent = 'some words'")
     assert call(tab, "send") == %{"sent" => true}
     assert js(tab, "window.sent") == ["some words"]
@@ -67,23 +68,39 @@ defmodule Clawswap.ClaudeWebPageTest do
   end
 
   test "clear empties the prompt", c do
-    tab = open(c, "claude.html")
+    tab = open(c, "code/session_abc123.html")
     js(tab, "document.getElementById('prompt').textContent = 'some words'")
     assert call(tab, "clear") == %{"cleared" => true}
     assert js(tab, "document.getElementById('prompt').innerText.trim()") == ""
   end
 
   test "attach gives the page's file input a screenshot", c do
-    tab = open(c, "claude.html")
+    tab = open(c, "code/session_abc123.html")
     assert call(tab, "attach", ["data:image/png;base64,#{@png}", "screenshot.png"]) == %{"attached" => "file"}
     assert [["screenshot.png", "image/png", size]] = js(tab, "window.files")
     assert size > 0
   end
 
   test "click_merge presses the page's Merge button", c do
-    tab = open(c, "claude.html")
+    tab = open(c, "code/session_abc123.html")
     assert call(tab, "click_merge") == %{"clicked" => "Merge pull request"}
     assert js(tab, "window.merged") == true
+  end
+
+  test "focus puts the cursor in the prompt", c do
+    tab = open(c, "code/session_abc123.html")
+    assert call(tab, "focus") == %{"focused" => true}
+    assert js(tab, "document.activeElement.id") == "prompt"
+  end
+
+  test "thread opens the next or previous thread in Claude's list, and says when there's none", c do
+    tab = open(c, "code/session_abc123.html")
+    assert call(tab, "thread", [1]) == %{"thread" => "Last thread"}
+    eventually(fn -> Enum.any?(Cdp.targets(c.address), &String.ends_with?(&1["url"], "/session_last99.html")) end)
+    last = Enum.find(Cdp.targets(c.address), &String.ends_with?(&1["url"], "/session_last99.html"))
+    eventually(fn -> js(last, "document.readyState") == "complete" end)
+    assert {:error, "Error: This is the last thread" <> _} = try_call(last, "thread", [1])
+    assert call(last, "thread", [-1]) == %{"thread" => "This thread"}
   end
 
   test "says when the page has no mic or Merge button", c do
@@ -91,6 +108,7 @@ defmodule Clawswap.ClaudeWebPageTest do
     assert {:error, "Error: No mic button in the Claude Code tab" <> _} = try_call(tab, "voice")
     assert {:error, "Error: No PR found" <> _} = try_call(tab, "click_merge")
     assert {:error, "Error: No Send button" <> _} = try_call(tab, "send")
+    assert {:error, "Error: No thread list" <> _} = try_call(tab, "thread", [1])
   end
 
   # Runs page.js's function `op` in the tab, as the extension's message does.
