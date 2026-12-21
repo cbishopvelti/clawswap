@@ -139,31 +139,50 @@ defmodule Clawswap.ClaudeWebPageTest do
     assert call(last, "thread", [-1]) == %{"thread" => "This thread"}
   end
 
-  test "in a project, thread walks the project's own threads, not the side menu's sessions", c do
+  test "in a project, thread walks the threads the orchestrator started, not the side menu", c do
     File.mkdir_p!(Path.join(c.dir, "code/project"))
+
+    # As claude.ai's project page is built: a side menu of other projects and sessions (links), and the
+    # orchestrator's chat with a line for each thread it started, whose name is a button that opens the
+    # thread in the side pane (here, by changing the address). The open thread's button is aria-current.
+    line = fn id, name ->
+      ~s(<div data-testid="project-thread-line" data-thread-root="#{id}"><span role="button" tabindex="0" onclick="location.search='?thread=#{id}'">#{name}</span><span data-testid="task-line-check">✓</span></div>)
+    end
 
     page = """
     <!doctype html>
-    <nav aria-label="Sessions">
-      <a href="../session_first1.html">A session</a>
-      <a href="chan_p1.html?thread=cmsg_2" aria-current="page">Thread two</a>
-      <a href="../session_last99.html">Another session</a>
+    <nav aria-label="Sidebar">
+      <div role="toolbar" aria-label="Pinned"><a href="chan_other.html">Another project</a><a href="chan_p1.html" aria-current="page">This project</a></div>
+      <ul><li><a href="../session_first1.html">A session</a></li><li><a href="../session_last99.html">Another session</a></li></ul>
     </nav>
-    <ul id="project-threads">
-      <li><a href="chan_p1.html?thread=cmsg_1">Thread one</a></li>
-      <li><a href="chan_p1.html?thread=cmsg_2">Thread two</a></li>
-      <li><a href="chan_p1.html?thread=cmsg_3">Thread three</a></li>
-    </ul>
+    <div data-chat-of="chan_p1" role="feed" aria-label="Chat messages">
+      <div data-entry-key="cmsg_0">You said: hello</div>
+      #{line.("cmsg_1", "Thread one")}
+      <div data-entry-key="cmsg_x">Claude responded: more</div>
+      #{line.("cmsg_2", "Thread two")}
+      #{line.("cmsg_3", "Thread three")}
+    </div>
+    <div role="region" aria-label="Thread two" data-pane-root><div role="tabpanel" aria-label="Threads">the open thread</div></div>
+    <script>
+      const open = new URLSearchParams(location.search).get("thread");
+      for (const b of document.querySelectorAll('[data-thread-root] [role="button"]'))
+        if (b.parentElement.dataset.threadRoot === open) b.setAttribute("aria-current", "true");
+    </script>
     """
 
     File.write!(Path.join(c.dir, "code/project/chan_p1.html"), page)
     tab = open(c, "code/project/chan_p1.html?thread=cmsg_2")
     assert call(tab, "thread", [1]) == %{"thread" => "Thread three"}
-    eventually(fn -> Enum.any?(Cdp.targets(c.address), &String.ends_with?(&1["url"], "chan_p1.html?thread=cmsg_3")) end)
-    three = Enum.find(Cdp.targets(c.address), &String.ends_with?(&1["url"], "chan_p1.html?thread=cmsg_3"))
-    eventually(fn -> js(three, "document.readyState") == "complete" end)
-    assert {:error, "Error: This is the last thread" <> _} = try_call(three, "thread", [1])
-    assert call(three, "thread", [-1]) == %{"thread" => "Thread two"}
+    eventually(fn -> js(tab, "location.search") == "?thread=cmsg_3" end)
+    eventually(fn -> js(tab, "document.readyState") == "complete" end)
+    assert {:error, "Error: This is the last thread" <> _} = try_call(tab, "thread", [1])
+    assert call(tab, "thread", [-1]) == %{"thread" => "Thread two"}
+    eventually(fn -> js(tab, "location.search") == "?thread=cmsg_2" end)
+
+    # The orchestrator's own chat open (no thread in the address): Next opens the first thread.
+    js(tab, "location.search = ''")
+    eventually(fn -> js(tab, "location.search") == "" and js(tab, "document.readyState") == "complete" end)
+    assert call(tab, "thread", [1]) == %{"thread" => "Thread one"}
   end
 
   test "orchestrator puts the cursor in the project chat's box, and the keys then act there", c do

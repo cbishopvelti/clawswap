@@ -169,41 +169,32 @@
     return { focused: true };
   };
 
-  // Claude's list of threads, in the order they show, and which of them is open (the one whose ids are in
-  // the address, or marked current). In a project, the project's own threads: its links with a thread in
-  // them, from the list that has most of them (not the side menu, which can list a few of them among other
-  // sessions). Elsewhere, the side menu's sessions.
+  // Claude's list of threads, in the order they show, as { el: what to click, ids, marked }. In a project,
+  // the project's own threads: the orchestrator's chat has a line for each thread it started
+  // (data-testid="project-thread-line", data-thread-root="cmsg_…"), whose name is a button that opens the
+  // thread in the side pane; the open one's is aria-current. Claude's side menu lists sessions and other
+  // projects, not these. Elsewhere, the side menu's sessions (links).
   const ids = (url) => new Set(url.match(/\b(?:session|cmsg)_[A-Za-z0-9]+/g) || []);
   const projectHome = () => (location.href.match(/^(.*\/code\/project\/[^/?#]+)/) || [])[1];
-  const links = (test) => {
-    const seen = new Set();
-    return [...document.querySelectorAll("a[href]")].filter((a) => {
-      if (!visible(a) || seen.has(a.href) || !test(a.href)) return false;
-      seen.add(a.href);
-      return true;
-    });
-  };
-  const LIST = 'ul, ol, [role="list"], [role="listbox"], nav, aside, section';
   const threads = () => {
-    const home = projectHome();
-    if (home) {
-      const own = [...document.querySelectorAll("a[href]")].filter(
-        (a) => visible(a) && a.href.replace(/[?#].*$/, "") === home && /[?&]thread=/.test(a.href)
-      );
-      if (own.length > 0) {
-        const counts = new Map();
-        for (const a of own) counts.set(a.closest(LIST), (counts.get(a.closest(LIST)) || 0) + 1);
-        const [list] = [...counts.entries()].sort((x, y) => y[1] - x[1])[0];
-        const seen = new Set();
-        return own.filter((a) => a.closest(LIST) === list && !seen.has(a.href) && seen.add(a.href));
-      }
-    }
-    return links((href) => /\/code\/(session_\w+|project\/[^#]*[?&]thread=)/.test(href));
+    const seen = new Set();
+    const lines = [...document.querySelectorAll('[data-testid="project-thread-line"][data-thread-root]')]
+      .filter((line) => visible(line) && !seen.has(line.dataset.threadRoot) && seen.add(line.dataset.threadRoot))
+      .map((line) => {
+        const el = line.querySelector('[role="button"], button, a[href]') || line;
+        return { el, ids: new Set([line.dataset.threadRoot]), marked: el.getAttribute("aria-current") === "true" };
+      });
+    if (lines.length > 0) return lines;
+
+    return [...document.querySelectorAll("a[href]")]
+      .filter((a) => visible(a) && /\/code\/(session_\w+|project\/[^#]*[?&]thread=)/.test(a.href) && !seen.has(a.href) && seen.add(a.href))
+      .map((a) => ({ el: a, ids: ids(a.href), marked: a.getAttribute("aria-current") === "page" }));
   };
+  // The open thread: the one whose id is in the address, else the one marked current. -1 when none is.
   const current = (list) => {
     const here = ids(location.href);
-    const byId = list.findIndex((a) => [...ids(a.href)].some((id) => here.has(id)));
-    return byId >= 0 ? byId : list.findIndex((a) => a.getAttribute("aria-current") === "page");
+    const byId = list.findIndex((t) => [...t.ids].some((id) => here.has(id)));
+    return byId >= 0 ? byId : list.findIndex((t) => t.marked);
   };
 
   // Opens the thread `step` places down Claude's list (-1: the one above). With none open, the first.
@@ -213,8 +204,9 @@
     const at = current(list);
     const target = at < 0 ? list[0] : list[at + step];
     if (!target) throw new Error(step > 0 ? "This is the last thread" : "This is the first thread");
-    target.click();
-    return { thread: label(target) };
+    target.el.click();
+    // Its name: a thread line's button also holds its status ("Resolved", "Step 3 of 5: …") on a line of its own.
+    return { thread: (target.el.getAttribute("aria-label") || target.el.innerText || label(target.el)).trim().split("\n")[0].trim() };
   };
 
   // Puts the cursor in the orchestrator's prompt box (the project chat's, where the project's threads
