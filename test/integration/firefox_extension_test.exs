@@ -37,15 +37,22 @@ defmodule Clawswap.FirefoxExtensionTest do
     user_pref("datareporting.policy.dataSubmissionEnabled", false);
     user_pref("browser.aboutwelcome.enabled", false);
     user_pref("marionette.port", #{marionette});
+    user_pref("devtools.console.stdout.chrome", true);
+    user_pref("devtools.console.stdout.content", true);
     """)
 
     port = free_port()
     firefox = System.get_env("CLAWSWAP_FIREFOX") || System.find_executable("firefox") || flunk("No Firefox: put it on the PATH or set CLAWSWAP_FIREFOX")
     args = ["--headless", "--remote-debugging-port", "#{port}", "--profile", profile, "--no-remote", "--marionette", "about:blank"]
-    firefox_port = Port.open({:spawn_executable, "/bin/sh"}, [:binary, :exit_status, args: ["-c", ~s(exec "$0" "$@" >/dev/null 2>&1), firefox | args]])
+    log = Path.join(dir, "firefox.log")
+    firefox_port = Port.open({:spawn_executable, "/bin/sh"}, [:binary, :exit_status, args: ["-c", ~s(exec "$0" "$@" >"#{log}" 2>&1), firefox | args]])
     {:os_pid, os_pid} = Port.info(firefox_port, :os_pid)
 
     on_exit(fn ->
+      # Firefox's own messages (the extension's errors among them), to see why when this fails.
+      with {:ok, text} <- File.read(log),
+           do: IO.puts(:stderr, text |> String.split("\n") |> Enum.filter(&(&1 =~ ~r/clawswap|Error|error/)) |> Enum.take(40) |> Enum.join("\n"))
+
       System.cmd("kill", ["#{os_pid}"])
       File.rm_rf(dir)
     end)
@@ -60,7 +67,17 @@ defmodule Clawswap.FirefoxExtensionTest do
     # The app first, then Claude Code: Claude's is the tab used last.
     _app = tab(bidi, "file://#{dir}/app.html")
     claude = tab(bidi, "file://#{dir}/code/session_abc123.html")
-    eventually(fn -> match?(%{claude: %{"url" => _}, app: %{"title" => "The app"}}, ClaudeWeb.status(ClaudeWeb, views: [])) end, 100)
+    ready = fn -> match?(%{claude: %{"url" => _}, app: %{"title" => "The app"}}, ClaudeWeb.status(ClaudeWeb, views: [])) end
+
+    unless Enum.any?(1..300, fn _ -> ready.() || (Process.sleep(100) && false) end) do
+      {:ok, tree} = Bidi.call(bidi, "browsingContext.getTree", %{})
+      {version, _} = System.cmd(firefox, ["--version"], stderr_to_stdout: true)
+
+      flunk(
+        "#{String.trim(version)}: the extension never reported both tabs. Status: #{inspect(ClaudeWeb.status(ClaudeWeb, views: []))}; tabs: #{inspect(tree)}"
+      )
+    end
+
     %{bidi: bidi, claude: claude}
   end
 
