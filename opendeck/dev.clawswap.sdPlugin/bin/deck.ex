@@ -7,8 +7,8 @@ defmodule Clawswap.Deck do
 
   The Claude Code keys drive Claude Code on the web in Firefox, through the daemon (`Clawswap.ClaudeWeb`)
   and clawswap's Firefox extension: "Claude voice" presses Claude's mic button, "Claude send" sends the
-  prompt, "Claude clear" empties it, "Claude merge" merges the session's PR (held for half a second, so a
-  knock doesn't), "Claude screenshot" types "screenshot" into the prompt, "Claude focus" brings the
+  prompt, "Claude clear" empties it, "Claude words" types the words set on the key (its `words`
+  setting: "merge", "screenshot", …) into the prompt, and Claude takes it from there, "Claude focus" brings the
   Claude Code tab forward with the cursor in the prompt, and "Claude next thread" / "Claude previous
   thread" move through Claude's thread list, and "Claude orchestrator" puts the cursor in the orchestrator's
   prompt box (the project's own chat), and "Claude threads" opens and closes Claude's threads tab. They follow no project: they serve the Claude Code tab.
@@ -36,8 +36,7 @@ defmodule Clawswap.Deck do
     "dev.clawswap.voice" => :voice,
     "dev.clawswap.send" => :send,
     "dev.clawswap.clear" => :clear,
-    "dev.clawswap.merge" => :merge,
-    "dev.clawswap.screenshot" => :screenshot,
+    "dev.clawswap.words" => :words,
     "dev.clawswap.focus" => :focus,
     "dev.clawswap.next-thread" => :next,
     "dev.clawswap.previous-thread" => :previous,
@@ -245,16 +244,17 @@ defmodule Clawswap.Deck do
 
   @doc """
   What a Claude Code key shows, from the daemon's /claude/web (`claude`: nil until it answers): whether
-  there's a Claude Code tab, whether it's listening, the PR a merge would merge, the app's tab.
+  there's a Claude Code tab, whether it's listening, the PR its session made, the app's tab.
   """
-  def claude_look(kind, claude) do
+  def claude_look(kind, claude, settings \\ %{}) do
+    words = words(settings)
+
     look =
       case kind do
         :voice -> %{title: "Voice", mark: "●", mark_colour: @muted}
         :send -> %{title: "Send", mark: "↵", mark_colour: @colours.current}
         :clear -> %{title: "Clear", mark: "⌫", mark_colour: @colours.switching}
-        :merge -> %{title: "Merge", mark: "⇥", mark_colour: "#a371f7"}
-        :screenshot -> %{title: "Screenshot", mark: "▣", mark_colour: @colours.behind}
+        :words -> %{title: words || "Words", mark: "✎", mark_colour: @colours.behind}
         :focus -> %{title: "Claude", mark: "◎", mark_colour: @colours.behind}
         :next -> %{title: "Next thread", mark: "↓", mark_colour: @muted}
         :previous -> %{title: "Previous thread", mark: "↑", mark_colour: @muted}
@@ -281,14 +281,8 @@ defmodule Clawswap.Deck do
       kind in [:send, :clear] ->
         Map.put(look, :status, "Prompt")
 
-      kind == :merge and claude["pr"] ->
-        Map.merge(look, %{number: claude["pr"]["number"], status: "Hold to merge"})
-
-      kind == :merge ->
-        Map.put(look, :status, "Hold to merge")
-
-      kind == :screenshot ->
-        Map.put(look, :status, "Types it")
+      kind == :words ->
+        Map.put(look, :status, if(words, do: "Types it", else: "Set the words"))
 
       kind == :focus ->
         Map.put(look, :status, claude["claude"]["title"] || "")
@@ -383,7 +377,6 @@ defmodule Clawswap.Deck do
   def handle_info({:held, context, ref}, s) do
     cond do
       s.down[context] != ref -> {:noreply, s}
-      match?(%{kind: :merge}, s.instances[context]) -> {:noreply, claude_press(context, put_in(s.down[context], :held))}
       true -> {:noreply, open_claude(context, put_in(s.down[context], :held))}
     end
   end
@@ -416,10 +409,10 @@ defmodule Clawswap.Deck do
     s |> draw() |> schedule(0)
   end
 
-  # The Claude Code keys act as they go down (talking starts at once), except merge, which waits for the hold.
+  # The Claude Code keys act as they go down (talking starts at once).
   defp on_message(%{"event" => "keyDown", "context" => context}, %{instances: instances} = s)
        when is_map_key(instances, context) and
-              :erlang.map_get(context, instances).kind in [:voice, :send, :clear, :screenshot, :focus, :next, :previous, :orchestrator, :threads] do
+              :erlang.map_get(context, instances).kind in [:voice, :send, :clear, :words, :focus, :next, :previous, :orchestrator, :threads] do
     claude_press(context, s)
   end
 
@@ -435,11 +428,6 @@ defmodule Clawswap.Deck do
 
     cond do
       not is_reference(was) ->
-        s
-
-      # A tap on merge: it only merges when held.
-      match?(%{kind: :merge}, s.instances[context]) ->
-        s.send.(%{event: "showAlert", context: context})
         s
 
       true ->
@@ -489,7 +477,7 @@ defmodule Clawswap.Deck do
 
             look =
               cond do
-                i.kind in @claude_kinds -> claude_look(i.kind, s.watchers[url][:claude])
+                i.kind in @claude_kinds -> claude_look(i.kind, s.watchers[url][:claude], i.settings)
                 i.kind == :pull -> pull_look(state)
                 i.kind == :walk -> walk_look(state)
                 i.kind == :project -> project_look(state)
@@ -505,7 +493,7 @@ defmodule Clawswap.Deck do
           look = %{title: "clawswap", status: error || "Connecting", bar: error && @colours.failed}
 
           Enum.reduce(group, s, fn {context, i}, s ->
-            look = if i.kind in @claude_kinds, do: Map.merge(claude_look(i.kind, nil), Map.take(look, [:status, :bar])), else: look
+            look = if i.kind in @claude_kinds, do: Map.merge(claude_look(i.kind, nil, i.settings), Map.take(look, [:status, :bar])), else: look
             set_image(s, context, branch_image(look))
           end)
       end
@@ -553,8 +541,7 @@ defmodule Clawswap.Deck do
         voice: "/claude/voice",
         send: "/claude/send",
         clear: "/claude/clear",
-        merge: "/claude/merge",
-        screenshot: "/claude/screenshot",
+        words: "/claude/type",
         focus: "/claude/focus",
         next: "/claude/next",
         previous: "/claude/previous",
@@ -562,8 +549,26 @@ defmodule Clawswap.Deck do
         threads: "/claude/threads"
       }[instance.kind]
 
-    request(context, {:pressed, instance.kind}, fn -> s.fetch.(:post, url_of(instance, s.url) <> path, %{}) end)
+    words = words(instance.settings)
+
+    # A words key with no words set has nothing to type.
+    if instance.kind == :words and words == nil do
+      s.send.(%{event: "showAlert", context: context})
+    else
+      body = if instance.kind == :words, do: %{words: words}, else: %{}
+      request(context, {:pressed, instance.kind}, fn -> s.fetch.(:post, url_of(instance, s.url) <> path, body) end)
+    end
+
     s
+  end
+
+  # The words a words key types: its `words` setting, or nil when it's empty.
+  defp words(settings) do
+    with words when is_binary(words) <- settings["words"], trimmed when trimmed != "" <- String.trim(words) do
+      trimmed
+    else
+      _ -> nil
+    end
   end
 
   defp press(context, s) do
@@ -598,7 +603,7 @@ defmodule Clawswap.Deck do
       {:ok, status, body} when status in 200..299 ->
         # Nothing new: a tick, since the key doesn't change.
         if (kind == :pull and get_in(body, ["switch", "phase"]) == "done") or
-             kind in [:send, :clear, :merge, :screenshot, :focus, :next, :previous, :orchestrator, :threads],
+             kind in [:send, :clear, :words, :focus, :next, :previous, :orchestrator, :threads],
            do: s.send.(%{event: "showOk", context: context})
 
       {:ok, _, body} ->

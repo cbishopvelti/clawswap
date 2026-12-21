@@ -83,7 +83,7 @@ defmodule Clawswap.FirefoxExtensionTest do
     %{bidi: bidi, claude: claude, extension: extension, daemon: daemon}
   end
 
-  test "the keys press Claude's mic, clear, send and Merge buttons, and type \"screenshot\"", %{bidi: bidi, claude: claude} do
+  test "the keys press Claude's mic, clear and send buttons, and type a words key's words", %{bidi: bidi, claude: claude} do
     page = fn js ->
       {:ok, value} = Bidi.evaluate(bidi, claude, js)
       value
@@ -98,15 +98,16 @@ defmodule Clawswap.FirefoxExtensionTest do
     assert page.("document.getElementById('prompt').innerText.trim()") == ""
 
     page.("document.getElementById('prompt').textContent = 'look at this'")
-    assert {:ok, %{"typed" => "screenshot"}} = ClaudeWeb.screenshot()
+    assert {:ok, %{"typed" => "screenshot"}} = ClaudeWeb.type("screenshot")
     # Firefox types the space before it as a no-break space in a plain contenteditable.
     assert page.("document.getElementById('prompt').innerText.trim().replace(/\\u00a0/g, ' ')") == "look at this screenshot"
 
     assert {:ok, %{"sent" => true}} = ClaudeWeb.submit()
     assert page.("window.sent.map((t) => t.replace(/\\u00a0/g, ' '))") == ["look at this screenshot"]
 
-    assert {:ok, %{"clicked" => "Merge pull request"}} = ClaudeWeb.merge(ClaudeWeb, views: [])
-    assert page.("window.merged") == true
+    assert {:ok, %{"typed" => "merge"}} = ClaudeWeb.type("merge")
+    assert page.("document.getElementById('prompt').innerText.replace(/\\u00a0/g, ' ').trim()") == "merge"
+    assert page.("window.merged") == nil
     refute page.("window.stoppedResponse")
 
     assert {:ok, %{"focused" => true}} = ClaudeWeb.focus()
@@ -129,15 +130,15 @@ defmodule Clawswap.FirefoxExtensionTest do
   end
 
   test "a copy loaded from the checkout reloads itself when the daemon restarts with changed files", c do
-    assert {:ok, %{"typed" => "screenshot"}} = ClaudeWeb.screenshot()
+    assert {:ok, %{"typed" => "screenshot"}} = ClaudeWeb.type("screenshot")
 
     # An update to the checkout, then the daemon's restart (as clawswap self-update does).
     background = Path.join(c.extension, "background.js")
-    File.write!(background, String.replace(File.read!(background), ~s(["screenshot"]), ~s(["reloaded"])))
+    File.write!(background, String.replace(File.read!(background), "[command.words.trim()]", ~s(["reloaded"])))
     stop_supervised!(:daemon)
     start_supervised!({Bandit, plug: ClawswapWeb.Api, ip: {127, 0, 0, 1}, port: c.daemon, startup_log: false}, id: :daemon)
 
-    eventually(fn -> match?({:ok, %{"typed" => "reloaded"}}, ClaudeWeb.screenshot()) end, 100)
+    eventually(fn -> match?({:ok, %{"typed" => "reloaded"}}, ClaudeWeb.type("screenshot")) end, 100)
   end
 
   # Opens a tab at `url`, waits for it to load, and returns its browsing context.

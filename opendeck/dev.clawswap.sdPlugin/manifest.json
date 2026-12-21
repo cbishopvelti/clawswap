@@ -134,36 +134,20 @@
       "PropertyInspectorPath": "pi/claude.html"
     },
     {
-      "UUID": "dev.clawswap.merge",
-      "Name": "Claude merge",
-      "Tooltip": "Hold to merge the PR of the Claude Code session in Firefox (needs clawswap up and clawswap's Firefox extension)",
-      "Icon": "icons/merge",
+      "UUID": "dev.clawswap.words",
+      "Name": "Claude words",
+      "Tooltip": "Types the words you set on the key (merge, screenshot, …) into Claude Code's prompt in Firefox (needs clawswap up and clawswap's Firefox extension)",
+      "Icon": "icons/words",
       "States": [
         {
-          "Image": "icons/merge"
+          "Image": "icons/words"
         }
       ],
       "Controllers": [
         "Keypad"
       ],
       "SupportedInMultiActions": false,
-      "PropertyInspectorPath": "pi/claude.html"
-    },
-    {
-      "UUID": "dev.clawswap.screenshot",
-      "Name": "Claude screenshot",
-      "Tooltip": "Attaches a screenshot of your app's tab to Claude Code's prompt in Firefox (needs clawswap up and clawswap's Firefox extension)",
-      "Icon": "icons/screenshot",
-      "States": [
-        {
-          "Image": "icons/screenshot"
-        }
-      ],
-      "Controllers": [
-        "Keypad"
-      ],
-      "SupportedInMultiActions": false,
-      "PropertyInspectorPath": "pi/claude.html"
+      "PropertyInspectorPath": "pi/words.html"
     },
     {
       "UUID": "dev.clawswap.focus",

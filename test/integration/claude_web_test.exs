@@ -117,12 +117,6 @@ defmodule Clawswap.ClaudeWebPageTest do
     assert js(tab, "document.getElementById('prompt').innerText.trim()") == "look at this screenshot"
   end
 
-  test "click_merge presses the page's Merge button", c do
-    tab = open(c, "code/session_abc123.html")
-    assert call(tab, "click_merge") == %{"clicked" => "Merge pull request"}
-    assert js(tab, "window.merged") == true
-  end
-
   test "focus puts the cursor in the prompt", c do
     tab = open(c, "code/session_abc123.html")
     assert call(tab, "focus") == %{"focused" => true}
@@ -310,10 +304,9 @@ defmodule Clawswap.ClaudeWebPageTest do
     assert {:error, "Error: Couldn't open the side panel" <> _} = try_call(open(c, "nomic.html"), "threads_panel")
   end
 
-  test "says when the page has no mic or Merge button", c do
+  test "says when the page has no mic", c do
     tab = open(c, "nomic.html")
     assert {:error, "Error: No mic button in the Claude Code tab" <> _} = try_call(tab, "voice")
-    assert {:error, "Error: No PR found" <> _} = try_call(tab, "click_merge")
     assert {:error, "Error: No Send button" <> _} = try_call(tab, "send")
     assert {:error, "Error: No thread list" <> _} = try_call(tab, "thread", [1])
   end

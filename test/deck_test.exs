@@ -347,8 +347,8 @@ defmodule Clawswap.DeckTest do
 
     appear(deck, "v", %{"project" => "other"}, 0, 0, "dev.clawswap.voice")
     appear(deck, "s", %{}, 0, 1, "dev.clawswap.send")
-    appear(deck, "m", %{}, 0, 2, "dev.clawswap.merge")
-    appear(deck, "x", %{}, 0, 3, "dev.clawswap.screenshot")
+    appear(deck, "m", %{"words" => " merge "}, 0, 2, "dev.clawswap.words")
+    appear(deck, "x", %{}, 0, 3, "dev.clawswap.words")
     appear(deck, "c", %{}, 0, 4, "dev.clawswap.clear")
     appear(deck, "f", %{}, 2, 0, "dev.clawswap.focus")
     appear(deck, "n", %{}, 2, 1, "dev.clawswap.next-thread")
@@ -360,20 +360,28 @@ defmodule Clawswap.DeckTest do
 
     assert image("v") =~ "Listening"
     assert image("s") =~ "Send"
-    assert image("m") =~ "#12"
-    assert image("x") =~ "Types it"
+    # A words key shows its words; one with none set says so.
+    words = image("m")
+    assert words =~ ">merge<"
+    assert words =~ "Types it"
+    assert image("x") =~ "Set the words"
     # They take no branch: the branch key still shows the first one.
     assert image("b") =~ "claude-main"
 
-    # Voice, send and screenshot act as the key goes down.
+    # They act as the key goes down.
     Deck.handle(deck, %{"event" => "keyDown", "context" => "v", "payload" => %{}})
     assert_receive {:request, "http://dev/claude/voice", %{}}
     Deck.handle(deck, %{"event" => "keyUp", "context" => "v", "payload" => %{}})
     tap_key(deck, "s")
     assert_receive {:request, "http://dev/claude/send", %{}}
     assert_receive {:sent, %{event: "showOk", context: "s"}}
+    tap_key(deck, "m")
+    assert_receive {:request, "http://dev/claude/type", %{words: "merge"}}
+    assert_receive {:sent, %{event: "showOk", context: "m"}}
+    # With no words set there's nothing to type: an alert.
     tap_key(deck, "x")
-    assert_receive {:request, "http://dev/claude/screenshot", %{}}
+    assert_receive {:sent, %{event: "showAlert", context: "x"}}
+    refute_received {:request, "http://dev/claude/type", _}
     tap_key(deck, "c")
     assert_receive {:request, "http://dev/claude/clear", %{}}
     assert image("f") =~ "Fix it"
@@ -389,24 +397,17 @@ defmodule Clawswap.DeckTest do
     tap_key(deck, "t")
     assert_receive {:request, "http://dev/claude/threads", %{}}
 
-    # A tap on merge does nothing but say so; a hold merges.
-    tap_key(deck, "m")
-    assert_receive {:sent, %{event: "showAlert", context: "m"}}
-    refute_received {:request, "http://dev/claude/merge", _}
-    assert_received {:later, 500, {:held, "m", _}}
-    Deck.handle(deck, %{"event" => "keyDown", "context" => "m", "payload" => %{}})
-    assert_received {:later, 500, {:held, "m", _} = held}
-    send(deck, held)
-    assert_receive {:request, "http://dev/claude/merge", %{}}
-    assert_receive {:sent, %{event: "showOk", context: "m"}}
+    # No Claude Code key waits for a hold.
+    refute_received {:later, 500, {:held, "m", _}}
   end
 
   test "the Claude Code keys say when there's no Firefox extension or Claude tab" do
     assert Deck.claude_look(:voice, %{"error" => "No Firefox extension connected"}).status == "No Firefox"
     assert Deck.claude_look(:send, %{"claude" => nil}).status == "No Claude tab"
     assert Deck.claude_look(:voice, %{"claude" => %{}, "listening" => false}).status == "Tap to talk"
-    assert Deck.claude_look(:screenshot, %{"claude" => %{}}).status == "Types it"
-    assert Deck.claude_look(:merge, nil).status == "Connecting"
+    assert %{title: "screenshot", status: "Types it"} = Deck.claude_look(:words, %{"claude" => %{}}, %{"words" => "screenshot"})
+    assert %{title: "Words", status: "Set the words"} = Deck.claude_look(:words, %{"claude" => %{}})
+    assert Deck.claude_look(:words, nil, %{"words" => "merge"}).status == "Connecting"
   end
 
   test "frames WebSocket messages both ways" do
