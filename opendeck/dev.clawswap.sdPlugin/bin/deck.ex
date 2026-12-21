@@ -650,6 +650,16 @@ defmodule Clawswap.Deck do
     s
   end
 
+  # The :httpc profile for presses: started once, with no keep-alive, so each press has its own connection.
+  defp presses do
+    case :inets.start(:httpc, profile: :clawswap_presses) do
+      {:ok, _} -> :httpc.set_options([max_keep_alive_length: 0, max_sessions: 100], :clawswap_presses)
+      {:error, {:already_started, _}} -> :ok
+    end
+
+    :clawswap_presses
+  end
+
   @doc "The watcher's API over :httpc."
   def fetch(method, url, body) do
     request =
@@ -659,10 +669,14 @@ defmodule Clawswap.Deck do
       end
 
     # A GET (the state, every second) gives up soon, so a stuck daemon shows "Not running" rather than
-    # holding every key; a POST waits for the watcher's fetch and steps.
-    timeout = if method == :get, do: @get_timeout_ms, else: 120_000
+    # holding every key; a POST waits for the watcher's fetch and steps. POSTs go through a profile of
+    # their own, each on its own connection: on :httpc's shared keep-alive connection the GETs queued
+    # behind a slow press (Clear waiting for the mic to stop, up to 20 s) and timed out, so every key
+    # showed "Not running" until it finished.
+    {timeout, profile} = if method == :get, do: {@get_timeout_ms, :default}, else: {120_000, presses()}
+    http = [timeout: timeout, connect_timeout: 3_000, ssl: [verify: :verify_none]]
 
-    case :httpc.request(method, request, [timeout: timeout, connect_timeout: 3_000, ssl: [verify: :verify_none]], body_format: :binary) do
+    case :httpc.request(method, request, http, [body_format: :binary], profile) do
       {:ok, {{_, status, _}, _, text}} ->
         case JSON.decode(text) do
           {:ok, map} -> {:ok, status, map}
