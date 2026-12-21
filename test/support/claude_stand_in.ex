@@ -1,6 +1,7 @@
 defmodule Clawswap.Test.ClaudeStandIn do
   @moduledoc """
-  A page that stands in for Claude Code in the Firefox extension's tests: a prompt, a mic button that
+  A page that stands in for Claude Code in the Firefox extension's tests: a project chat's prompt (with its
+  own mic and Send, first on the page, as on a project's page), the thread's prompt, a mic button that
   writes what it "heard" a moment after it's stopped, Send, Stop response and Merge buttons, and a file
   input. What the buttons did shows in window.sent, window.files, window.merged and window.stoppedResponse.
   """
@@ -17,10 +18,17 @@ defmodule Clawswap.Test.ClaudeStandIn do
       <a href="session_last99.html">Last thread</a>
       <a href="https://example.com/elsewhere">Not a thread</a>
     </nav>
-    <div id="prompt" contenteditable="true" style="min-height:40px"></div>
-    <button id="mic" aria-label="Start dictation">🎤</button>
-    <button id="stop-response" aria-label="Stop response" onclick="window.stoppedResponse = true">■</button>
-    <button id="send" aria-label="Send message">↑</button>
+    <div id="chat-composer">
+      <div id="chat-prompt" contenteditable="true" style="min-height:40px"></div>
+      <button id="chat-mic" aria-label="Start dictation" onclick="this.setAttribute('aria-label', this.getAttribute('aria-label') === 'Start dictation' ? 'Stop dictation' : 'Start dictation')">🎤</button>
+      <button id="chat-send" aria-label="Send message" onclick="window.chatSent = true">↑</button>
+    </div>
+    <div id="thread-composer">
+      <div id="prompt" contenteditable="true" style="min-height:40px"></div>
+      <button id="mic" aria-label="Start dictation">🎤</button>
+      <button id="stop-response" aria-label="Stop response" onclick="window.stoppedResponse = true">■</button>
+      <button id="send" aria-label="Send message">↑</button>
+    </div>
     <button id="merge">Merge pull request</button>
     <input type="file" id="files" multiple style="display:none">
     <script>

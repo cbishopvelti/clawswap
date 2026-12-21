@@ -57,6 +57,25 @@ defmodule Clawswap.ClaudeWebPageTest do
     refute js(tab, "window.stoppedResponse")
   end
 
+  test "the keys act on the prompt box last focused, and press its own mic and Send", c do
+    tab = open(c, "code/session_abc123.html")
+    js(tab, "document.getElementById('chat-prompt').focus()")
+    assert call(tab, "voice") == %{"listening" => true}
+    assert js(tab, "document.getElementById('chat-mic').getAttribute('aria-label')") == "Stop dictation"
+    assert js(tab, "document.getElementById('mic').getAttribute('aria-label')") == "Start dictation"
+
+    # Still that box after the focus has gone elsewhere (as when the window loses it).
+    js(tab, "document.activeElement.blur()")
+    assert call(tab, "voice") == %{"listening" => false}
+    assert call(tab, "send") == %{"sent" => true}
+    assert js(tab, "window.chatSent") == true
+    assert js(tab, "window.sent") == []
+
+    js(tab, "document.getElementById('prompt').focus()")
+    assert call(tab, "voice") == %{"listening" => true}
+    assert js(tab, "document.getElementById('mic').getAttribute('aria-label')") == "Stop dictation"
+  end
+
   test "send presses Claude's Send button", c do
     tab = open(c, "code/session_abc123.html")
     js(tab, "document.getElementById('prompt').textContent = 'some words'")
