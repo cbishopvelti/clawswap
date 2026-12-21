@@ -11,7 +11,6 @@ defmodule Clawswap.FirefoxExtensionTest do
 
   @extension Path.expand("../../firefox/clawswap", __DIR__)
   @id "claude-keys@clawswap.dev"
-  @uuid "5d0c6b0e-6c2b-4a43-9b1e-c1a5c0de0001"
 
   setup do
     dir = Path.join(System.tmp_dir!(), "clawswap-firefox-#{System.unique_integer([:positive])}")
@@ -24,14 +23,16 @@ defmodule Clawswap.FirefoxExtensionTest do
     daemon = free_port()
     start_supervised!({Bandit, plug: ClawswapWeb.Api, ip: {127, 0, 0, 1}, port: daemon, startup_log: false})
 
-    # A profile that gives the extension a known address, so the test can open its options page.
+    # A copy of the extension, with a config.json that points it at this daemon and the stand-in page.
+    extension = Path.join(dir, "extension")
+    File.cp_r!(@extension, extension)
+    File.write!(Path.join(extension, "config.json"), JSON.encode!(%{daemon: "http://127.0.0.1:#{daemon}", claude: "file://#{dir}/code/"}))
+
     profile = Path.join(dir, "profile")
     marionette = free_port()
     File.mkdir_p!(profile)
-    uuids = JSON.encode!(%{@id => @uuid}) |> String.replace(~s("), ~s(\\"))
 
     File.write!(Path.join(profile, "user.js"), """
-    user_pref("extensions.webextensions.uuids", "#{uuids}");
     user_pref("browser.shell.checkDefaultBrowser", false);
     user_pref("datareporting.policy.dataSubmissionEnabled", false);
     user_pref("browser.aboutwelcome.enabled", false);
@@ -53,13 +54,8 @@ defmodule Clawswap.FirefoxExtensionTest do
     # A temporary add-on, as about:debugging loads one: through Marionette, as BiDi's webExtension.install
     # only came in Firefox 138.
     eventually(fn -> match?({:ok, s} when is_port(s), :gen_tcp.connect(~c"127.0.0.1", marionette, [])) end, 100)
-    assert {:ok, %{"value" => @id}} = Clawswap.Test.Marionette.install_temporary(marionette, @extension)
+    assert {:ok, %{"value" => @id}} = Clawswap.Test.Marionette.install_temporary(marionette, extension)
     bidi = Bidi.connect(port)
-
-    # Point it at this daemon and the stand-in page, from its options page.
-    options = tab(bidi, "moz-extension://#{@uuid}/options.html")
-    claude_url = "file://#{dir}/code/"
-    {:ok, _} = Bidi.evaluate(bidi, options, "browser.storage.local.set(#{JSON.encode!(%{daemon: "http://127.0.0.1:#{daemon}", claude: claude_url})})")
 
     # The app first, then Claude Code: Claude's is the tab used last.
     _app = tab(bidi, "file://#{dir}/app.html")

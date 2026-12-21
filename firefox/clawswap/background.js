@@ -6,7 +6,7 @@ const DEFAULT_CLAUDE = "https://claude.ai/code";
 const DEFAULT_DAEMON = "http://127.0.0.1:27390";
 
 let daemon = DEFAULT_DAEMON;
-// Where Claude Code is: claude.ai, unless the extension's storage names another (the tests' stand-in page).
+// Where Claude Code is: claude.ai, unless a config.json names another (the tests' stand-in page).
 let claudeUrl = DEFAULT_CLAUDE;
 let source = null;
 
@@ -83,9 +83,14 @@ function connect() {
 }
 
 async function start() {
+  // The options page's settings, over a config.json packed beside this file (the tests pack one), over
+  // the defaults.
+  const packed = await fetch(browser.runtime.getURL("config.json"))
+    .then((r) => r.json())
+    .catch(() => ({}));
   const stored = await browser.storage.local.get(["daemon", "claude"]);
-  daemon = (stored.daemon || DEFAULT_DAEMON).replace(/\/+$/, "");
-  claudeUrl = stored.claude || DEFAULT_CLAUDE;
+  daemon = (stored.daemon || packed.daemon || DEFAULT_DAEMON).replace(/\/+$/, "");
+  claudeUrl = stored.claude || packed.claude || DEFAULT_CLAUDE;
   connect();
   setInterval(() => report().catch(() => {}), 1000);
 }
