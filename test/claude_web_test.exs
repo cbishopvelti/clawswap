@@ -51,7 +51,7 @@ defmodule Clawswap.ClaudeWebUnitTest do
   test "passes the keys' commands to the extension and its answers back" do
     extension(fn
       "voice" -> {:ok, %{"listening" => true}}
-      "screenshot" -> {:error, "No other tab to take a screenshot of"}
+      "screenshot" -> {:error, "No prompt box in the Claude Code tab"}
       _ -> {:ok, %{}}
     end)
 
@@ -69,7 +69,7 @@ defmodule Clawswap.ClaudeWebUnitTest do
     assert_received {:command, "previous_thread"}
     assert {200, _} = api(:post, "/claude/project", %{})
     assert_received {:command, "project_chat"}
-    assert {422, %{"error" => "No other tab to take a screenshot of"}} = api(:post, "/claude/screenshot", %{})
+    assert {422, %{"error" => "No prompt box in the Claude Code tab"}} = api(:post, "/claude/screenshot", %{})
   end
 
   test "the extension's reports make the keys' status, with the PR a merge would merge" do

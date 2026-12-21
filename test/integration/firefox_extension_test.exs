@@ -80,7 +80,7 @@ defmodule Clawswap.FirefoxExtensionTest do
     %{bidi: bidi, claude: claude}
   end
 
-  test "the keys press Claude's mic, clear, send and Merge buttons, and attach a screenshot of the app", %{bidi: bidi, claude: claude} do
+  test "the keys press Claude's mic, clear, send and Merge buttons, and type \"screenshot\"", %{bidi: bidi, claude: claude} do
     page = fn js ->
       {:ok, value} = Bidi.evaluate(bidi, claude, js)
       value
@@ -95,12 +95,12 @@ defmodule Clawswap.FirefoxExtensionTest do
     assert page.("document.getElementById('prompt').innerText.trim()") == ""
 
     page.("document.getElementById('prompt').textContent = 'look at this'")
-    assert {:ok, %{"attached" => "file", "title" => "The app"}} = ClaudeWeb.screenshot()
-    assert [["screenshot.png", "image/png", size]] = page.("window.files")
-    assert size > 1000
+    assert {:ok, %{"typed" => "screenshot"}} = ClaudeWeb.screenshot()
+    # Firefox types the space before it as a no-break space in a plain contenteditable.
+    assert page.("document.getElementById('prompt').innerText.trim().replace(/\\u00a0/g, ' ')") == "look at this screenshot"
 
     assert {:ok, %{"sent" => true}} = ClaudeWeb.submit()
-    assert page.("window.sent") == ["look at this"]
+    assert page.("window.sent.map((t) => t.replace(/\\u00a0/g, ' '))") == ["look at this screenshot"]
 
     assert {:ok, %{"clicked" => "Merge pull request"}} = ClaudeWeb.merge(ClaudeWeb, views: [])
     assert page.("window.merged") == true
