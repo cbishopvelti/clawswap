@@ -16,8 +16,8 @@ defmodule Clawswap.OpenDeckTest do
     all = fn name -> "/usr/bin/#{name}" end
     none = fn _ -> nil end
     assert OpenDeck.start_command(Map.put(@home, "CLAWSWAP_OPENDECK_CMD", "~/OpenDeck.AppImage"), true, all) == "~/OpenDeck.AppImage"
-    assert OpenDeck.start_command(@home, true, all) == "flatpak run me.amankhanna.opendeck"
-    assert OpenDeck.start_command(@home, false, all) == "opendeck"
+    assert OpenDeck.start_command(@home, true, all) == "flatpak run me.amankhanna.opendeck --hide"
+    assert OpenDeck.start_command(@home, false, all) == "opendeck --hide"
     assert OpenDeck.start_command(@home, false, none) == nil
   end
 
