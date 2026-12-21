@@ -2,10 +2,12 @@
 // clawswap daemon's command stream, does each command in the Claude Code tab (page.js), and reports what
 // it sees once a second. What the keys mean, and merging, live in the daemon (Clawswap.ClaudeWeb).
 
-const CLAUDE = "https://claude.ai/code";
+const DEFAULT_CLAUDE = "https://claude.ai/code";
 const DEFAULT_DAEMON = "http://127.0.0.1:27390";
 
 let daemon = DEFAULT_DAEMON;
+// Where Claude Code is: claude.ai, unless the extension's storage names another (the tests' stand-in page).
+let claudeUrl = DEFAULT_CLAUDE;
 let source = null;
 
 const post = (path, body) =>
@@ -15,8 +17,8 @@ const post = (path, body) =>
 async function tabs() {
   const all = (await browser.tabs.query({})).sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
   return {
-    claude: all.find((t) => t.url && t.url.startsWith(CLAUDE)),
-    app: all.find((t) => t.url && /^(https?|file):/.test(t.url) && !t.url.startsWith("https://claude.ai/")),
+    claude: all.find((t) => t.url && t.url.startsWith(claudeUrl)),
+    app: all.find((t) => t.url && /^(https?|file):/.test(t.url) && !t.url.startsWith("https://claude.ai/") && !t.url.startsWith(claudeUrl)),
   };
 }
 
@@ -81,13 +83,15 @@ function connect() {
 }
 
 async function start() {
-  const stored = await browser.storage.local.get("daemon");
+  const stored = await browser.storage.local.get(["daemon", "claude"]);
   daemon = (stored.daemon || DEFAULT_DAEMON).replace(/\/+$/, "");
+  claudeUrl = stored.claude || DEFAULT_CLAUDE;
   connect();
   setInterval(() => report().catch(() => {}), 1000);
 }
 
 browser.storage.onChanged.addListener((changes) => {
+  if (changes.claude) claudeUrl = changes.claude.newValue || DEFAULT_CLAUDE;
   if (changes.daemon) {
     daemon = (changes.daemon.newValue || DEFAULT_DAEMON).replace(/\/+$/, "");
     if (source) source.close();

@@ -1,8 +1,7 @@
 defmodule Clawswap.ClaudeWebPageTest do
-  # The Firefox extension's page code (firefox/clawswap/page.js) in a real browser, against a page that
-  # stands in for Claude Code: a prompt, a mic button that writes what it "heard" a moment after it's
-  # stopped, Send, Stop response and Merge buttons, and a file input. Chromium, as Firefox can't be
-  # installed in CI's box; page.js uses only the web platform, apart from the extension's messages.
+  # The Firefox extension's page code (firefox/clawswap/page.js) on its own, against a page that stands in
+  # for Claude Code (Clawswap.Test.ClaudeStandIn), in Chromium: each function and its errors, one at a time.
+  # firefox_extension_test.exs runs the whole extension in Firefox.
   use ExUnit.Case, async: false
 
   @moduletag :integration
@@ -11,45 +10,12 @@ defmodule Clawswap.ClaudeWebPageTest do
 
   @page_js Path.expand("../../firefox/clawswap/page.js", __DIR__)
 
-  @claude """
-  <!doctype html><html><body>
-  <div id="prompt" contenteditable="true" style="min-height:40px"></div>
-  <button id="mic" aria-label="Start dictation">🎤</button>
-  <button id="stop-response" aria-label="Stop response" onclick="window.stoppedResponse = true">■</button>
-  <button id="send" aria-label="Send message">↑</button>
-  <button id="merge">Merge pull request</button>
-  <input type="file" id="files" multiple style="display:none">
-  <script>
-    window.sent = [];
-    window.files = [];
-    const prompt = document.getElementById("prompt");
-    const mic = document.getElementById("mic");
-    document.getElementById("send").onclick = () => { window.sent.push(prompt.innerText.trim()); prompt.textContent = ""; };
-    document.getElementById("merge").onclick = () => { window.merged = true; };
-    document.getElementById("files").addEventListener("change", (e) => {
-      window.files = [...e.target.files].map((f) => [f.name, f.type, f.size]);
-    });
-    // Claude's dictation, roughly: the button turns into a stop button, and once stopped the words come in
-    // a moment later, in two goes.
-    mic.onclick = () => {
-      if (mic.getAttribute("aria-label") === "Start dictation") {
-        mic.setAttribute("aria-label", "Stop dictation");
-      } else {
-        mic.setAttribute("aria-label", "Start dictation");
-        setTimeout(() => { prompt.append((prompt.textContent ? " " : "") + "hello"); }, 300);
-        setTimeout(() => { prompt.append(" there"); }, 600);
-      }
-    };
-  </script>
-  </body></html>
-  """
-
   @png "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
   setup do
     dir = Path.join(System.tmp_dir!(), "clawswap-claude-page-#{System.unique_integer([:positive])}")
     File.mkdir_p!(dir)
-    File.write!(Path.join(dir, "claude.html"), @claude)
+    File.write!(Path.join(dir, "claude.html"), Clawswap.Test.ClaudeStandIn.html())
     File.write!(Path.join(dir, "nomic.html"), "<!doctype html><div contenteditable='true'>x</div>")
 
     port = free_port()
