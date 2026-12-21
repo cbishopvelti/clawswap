@@ -69,6 +69,8 @@ defmodule Clawswap.ClaudeWebUnitTest do
     assert_received {:command, "previous_thread"}
     assert {200, _} = api(:post, "/claude/orchestrator", %{})
     assert_received {:command, "orchestrator"}
+    assert {200, _} = api(:post, "/claude/threads", %{})
+    assert_received {:command, "threads"}
     assert {422, %{"error" => "No prompt box in the Claude Code tab"}} = api(:post, "/claude/screenshot", %{})
   end
 

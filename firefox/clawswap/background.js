@@ -50,6 +50,9 @@ async function run(op) {
     case "orchestrator":
       await show(claude);
       return page(claude, "orchestrator");
+    case "threads":
+      await show(claude);
+      return page(claude, "threads_panel");
     case "next_thread":
     case "previous_thread":
       await show(claude);

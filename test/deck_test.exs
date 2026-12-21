@@ -354,6 +354,7 @@ defmodule Clawswap.DeckTest do
     appear(deck, "n", %{}, 2, 1, "dev.clawswap.next-thread")
     appear(deck, "p", %{}, 2, 2, "dev.clawswap.previous-thread")
     appear(deck, "h", %{}, 2, 3, "dev.clawswap.project-chat")
+    appear(deck, "t", %{}, 2, 4, "dev.clawswap.threads")
     appear(deck, "b", %{}, 1, 0)
     Deck.poll(deck)
 
@@ -384,6 +385,9 @@ defmodule Clawswap.DeckTest do
     assert_receive {:request, "http://dev/claude/previous", %{}}
     tap_key(deck, "h")
     assert_receive {:request, "http://dev/claude/orchestrator", %{}}
+    assert image("t") =~ "Threads"
+    tap_key(deck, "t")
+    assert_receive {:request, "http://dev/claude/threads", %{}}
 
     # A tap on merge does nothing but say so; a hold merges.
     tap_key(deck, "m")
