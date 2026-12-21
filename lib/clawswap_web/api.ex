@@ -41,7 +41,7 @@ defmodule ClawswapWeb.Api do
       POST /claude/send                     presses Claude's Send button
       POST /claude/clear                    empties the prompt
       POST /claude/merge                    merges the PR of the Claude Code tab's session
-      POST /claude/screenshot               attaches a screenshot of the app's tab to the prompt
+      POST /claude/screenshot               types "screenshot" into the prompt
       POST /claude/focus                    brings the Claude Code tab forward, the cursor in the prompt
       POST /claude/next, /claude/previous   opens the next (or previous) thread in Claude's list
       POST /claude/project                  opens the project's own chat (the coordinator's)

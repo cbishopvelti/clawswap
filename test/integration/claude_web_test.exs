@@ -10,8 +10,6 @@ defmodule Clawswap.ClaudeWebPageTest do
 
   @page_js Path.expand("../../firefox/clawswap/page.js", __DIR__)
 
-  @png "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
-
   setup do
     dir = Path.join(System.tmp_dir!(), "clawswap-claude-page-#{System.unique_integer([:positive])}")
     File.mkdir_p!(dir)
@@ -74,11 +72,13 @@ defmodule Clawswap.ClaudeWebPageTest do
     assert js(tab, "document.getElementById('prompt').innerText.trim()") == ""
   end
 
-  test "attach gives the page's file input a screenshot", c do
+  test "type puts words at the end of the prompt, after a space if it has text", c do
     tab = open(c, "code/session_abc123.html")
-    assert call(tab, "attach", ["data:image/png;base64,#{@png}", "screenshot.png"]) == %{"attached" => "file"}
-    assert [["screenshot.png", "image/png", size]] = js(tab, "window.files")
-    assert size > 0
+    assert call(tab, "type", ["screenshot"]) == %{"typed" => "screenshot"}
+    assert js(tab, "document.getElementById('prompt').innerText.trim()") == "screenshot"
+    js(tab, "document.getElementById('prompt').textContent = 'look at this'")
+    call(tab, "type", ["screenshot"])
+    assert js(tab, "document.getElementById('prompt').innerText.trim()") == "look at this screenshot"
   end
 
   test "click_merge presses the page's Merge button", c do

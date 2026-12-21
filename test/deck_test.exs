@@ -360,7 +360,7 @@ defmodule Clawswap.DeckTest do
     assert image("v") =~ "Listening"
     assert image("s") =~ "Send"
     assert image("m") =~ "#12"
-    assert image("x") =~ "My app"
+    assert image("x") =~ "Types it"
     # They take no branch: the branch key still shows the first one.
     assert image("b") =~ "claude-main"
 
@@ -401,7 +401,7 @@ defmodule Clawswap.DeckTest do
     assert Deck.claude_look(:voice, %{"error" => "No Firefox extension connected"}).status == "No Firefox"
     assert Deck.claude_look(:send, %{"claude" => nil}).status == "No Claude tab"
     assert Deck.claude_look(:voice, %{"claude" => %{}, "listening" => false}).status == "Tap to talk"
-    assert Deck.claude_look(:screenshot, %{"claude" => %{}, "app" => nil}).status == "No app tab"
+    assert Deck.claude_look(:screenshot, %{"claude" => %{}}).status == "Types it"
     assert Deck.claude_look(:merge, nil).status == "Connecting"
   end
 

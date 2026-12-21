@@ -1,7 +1,7 @@
 defmodule Clawswap.ClaudeWeb do
   @moduledoc """
   Claude Code on the web, driven from Stream Deck keys through clawswap's Firefox extension (firefox/):
-  talk into the prompt with Claude's own mic, send it, clear it, attach a screenshot of the app, and merge
+  talk into the prompt with Claude's own mic, send it, clear it, type "screenshot" into it, and merge
   the PR the session made.
 
   The extension, in your everyday Firefox, follows the daemon's `GET /claude/extension/events` and reports
@@ -78,7 +78,7 @@ defmodule Clawswap.ClaudeWeb do
   @doc "Opens the thread above in Claude's thread list."
   def previous_thread(server \\ __MODULE__), do: command(server, "previous_thread")
 
-  @doc "Attaches a screenshot of the app's tab (the last used that isn't Claude's) to the prompt."
+  @doc ~s(Types "screenshot" into the prompt, and Claude takes it from there.)
   def screenshot(server \\ __MODULE__), do: command(server, "screenshot")
 
   @doc """

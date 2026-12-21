@@ -35,7 +35,7 @@ async function show(tab) {
 }
 
 async function run(op) {
-  const { claude, app } = await tabs();
+  const { claude } = await tabs();
   if (!claude) throw new Error("No Claude Code tab in Firefox");
 
   switch (op) {
@@ -54,11 +54,8 @@ async function run(op) {
     case "previous_thread":
       await show(claude);
       return page(claude, "thread", [op === "next_thread" ? 1 : -1]);
-    case "screenshot": {
-      if (!app) throw new Error("No other tab to take a screenshot of");
-      const image = await browser.tabs.captureTab(app.id, { format: "png" });
-      return { ...(await page(claude, "attach", [image, "screenshot.png"])), title: app.title };
-    }
+    case "screenshot":
+      return page(claude, "type", ["screenshot"]);
     default:
       throw new Error("Unknown command " + op);
   }

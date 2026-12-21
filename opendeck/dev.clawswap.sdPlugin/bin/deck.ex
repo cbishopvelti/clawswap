@@ -8,7 +8,7 @@ defmodule Clawswap.Deck do
   The Claude Code keys drive Claude Code on the web in Firefox, through the daemon (`Clawswap.ClaudeWeb`)
   and clawswap's Firefox extension: "Claude voice" presses Claude's mic button, "Claude send" sends the
   prompt, "Claude clear" empties it, "Claude merge" merges the session's PR (held for half a second, so a
-  knock doesn't), "Claude screenshot" attaches a screenshot of the app's tab, "Claude focus" brings the
+  knock doesn't), "Claude screenshot" types "screenshot" into the prompt, "Claude focus" brings the
   Claude Code tab forward with the cursor in the prompt, and "Claude next thread" / "Claude previous
   thread" move through Claude's thread list, and "Claude project chat" opens the project's own chat. They follow no project: they serve the Claude Code tab.
 
@@ -283,11 +283,8 @@ defmodule Clawswap.Deck do
       kind == :merge ->
         Map.put(look, :status, "Hold to merge")
 
-      kind == :screenshot and claude["app"] ->
-        Map.put(look, :status, claude["app"]["title"] || "")
-
       kind == :screenshot ->
-        Map.put(look, :status, "No app tab")
+        Map.put(look, :status, "Types it")
 
       kind == :focus ->
         Map.put(look, :status, claude["claude"]["title"] || "")

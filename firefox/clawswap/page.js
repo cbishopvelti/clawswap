@@ -94,25 +94,22 @@
     return { cleared: true };
   };
 
-  // Attaches an image (a data: URL) to the prompt: through the page's file input, as if you'd picked the
-  // file, else as a paste into the prompt.
-  const attach = async (dataUrl, name) => {
-    const blob = await (await fetch(dataUrl)).blob();
-    const file = new File([blob], name, { type: blob.type || "image/png" });
-    const data = new DataTransfer();
-    data.items.add(file);
-    const input = document.querySelector('input[type="file"]');
-    if (input) {
-      input.files = data.files;
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      input.dispatchEvent(new Event("change", { bubbles: true }));
-      return { attached: "file" };
-    }
+  // Types `words` at the end of the prompt (after a space, if the prompt has text), as if you had: the
+  // Screenshot key types "screenshot", and Claude takes it from there.
+  const type = async (words) => {
+    await focus();
     const box = prompt();
-    if (!box) throw new Error("No prompt box in the Claude Code tab");
-    box.focus();
-    box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-    return { attached: "paste" };
+    const before = text(box);
+    const insert = before && !/\s$/.test(box.tagName === "TEXTAREA" ? box.value : box.innerText) ? " " + words : words;
+    if (box.tagName === "TEXTAREA") {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+      setter.call(box, box.value + insert);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    } else if (!document.execCommand("insertText", false, insert)) {
+      box.append(insert);
+      box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: insert }));
+    }
+    return { typed: words };
   };
 
   const click_merge = async () => {
@@ -181,7 +178,7 @@
     return { project: home };
   };
 
-  window.clawswapPage = { voice, send, clear, attach, click_merge, focus, thread, project_chat, listening: async () => listening() };
+  window.clawswapPage = { voice, send, clear, type, click_merge, focus, thread, project_chat, listening: async () => listening() };
 
   if (typeof browser !== "undefined" && browser.runtime && browser.runtime.onMessage) {
     browser.runtime.onMessage.addListener((message) => {
