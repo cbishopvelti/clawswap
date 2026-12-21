@@ -146,10 +146,8 @@
     return { clicked: label(button) };
   };
 
-  // Puts the cursor at the end of the prompt.
-  const focus = async () => {
-    const box = prompt();
-    if (!box) throw new Error("No prompt box in the Claude Code tab");
+  // Puts the cursor at the end of a prompt box.
+  const focusBox = (box) => {
     box.focus();
     if (box.tagName === "TEXTAREA") {
       box.setSelectionRange(box.value.length, box.value.length);
@@ -161,6 +159,13 @@
       selection.removeAllRanges();
       selection.addRange(range);
     }
+  };
+
+  // Puts the cursor at the end of the prompt.
+  const focus = async () => {
+    const box = prompt();
+    if (!box) throw new Error("No prompt box in the Claude Code tab");
+    focusBox(box);
     return { focused: true };
   };
 
@@ -212,18 +217,19 @@
     return { thread: label(target) };
   };
 
-  // Opens the project's own chat (the coordinator's, where the project's threads start): the project's
-  // address without a thread, through the page's link to it when it shows one.
-  const project_chat = async () => {
-    const home = projectHome();
-    if (!home) throw new Error("This Claude Code tab isn't in a project");
-    const link = [...document.querySelectorAll("a[href]")].find((a) => visible(a) && a.href.replace(/[?#].*$/, "") === home && !/[?&]thread=/.test(a.href));
-    if (link) link.click();
-    else location.href = home;
-    return { project: home };
+  // Puts the cursor in the orchestrator's prompt box (the project chat's, where the project's threads
+  // start), so the keys that follow act there: on a project's page it's the first prompt box, before the
+  // open thread's. Nothing is opened or closed.
+  const orchestrator = async () => {
+    if (!projectHome()) throw new Error("This Claude Code tab isn't in a project");
+    const box = [...document.querySelectorAll(BOX)].find(visible);
+    if (!box) throw new Error("No prompt box in the Claude Code tab");
+    focusBox(box);
+    lastBox = box;
+    return { orchestrator: true };
   };
 
-  window.clawswapPage = { voice, send, clear, type, click_merge, focus, thread, project_chat, listening: async () => listening() };
+  window.clawswapPage = { voice, send, clear, type, click_merge, focus, thread, orchestrator, listening: async () => listening() };
 
   if (typeof browser !== "undefined" && browser.runtime && browser.runtime.onMessage) {
     browser.runtime.onMessage.addListener((message) => {

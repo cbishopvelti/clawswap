@@ -215,12 +215,12 @@
     },
     {
       "UUID": "dev.clawswap.project-chat",
-      "Name": "Claude project chat",
-      "Tooltip": "Opens the project's own chat (the coordinator's) in the Claude Code tab in Firefox (needs clawswap up and clawswap's Firefox extension)",
-      "Icon": "icons/project-chat",
+      "Name": "Claude orchestrator",
+      "Tooltip": "Puts the cursor in the orchestrator's prompt box (the project's own chat) in the Claude Code tab in Firefox (needs clawswap up and clawswap's Firefox extension)",
+      "Icon": "icons/orchestrator",
       "States": [
         {
-          "Image": "icons/project-chat"
+          "Image": "icons/orchestrator"
         }
       ],
       "Controllers": [

@@ -69,8 +69,8 @@ defmodule Clawswap.ClaudeWeb do
   @doc "Brings the Claude Code tab to the front, with the cursor in the prompt."
   def focus(server \\ __MODULE__), do: command(server, "focus")
 
-  @doc "Opens the project's own chat (the coordinator's) in the Claude Code tab."
-  def project_chat(server \\ __MODULE__), do: command(server, "project_chat")
+  @doc "Puts the cursor in the orchestrator's prompt box (the project's own chat) in the Claude Code tab."
+  def orchestrator(server \\ __MODULE__), do: command(server, "orchestrator")
 
   @doc "Opens the next thread down Claude's thread list."
   def next_thread(server \\ __MODULE__), do: command(server, "next_thread")
