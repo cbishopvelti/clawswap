@@ -123,7 +123,10 @@ defmodule Clawswap.ClaudeWebUnitTest do
     conn = Task.await(stream, 5000)
 
     assert get_resp_header(conn, "content-type") == ["text/event-stream"]
-    assert [%{"id" => 1, "op" => "voice"}] = for("data: " <> json <- String.split(conn.resp_body, "\n\n", trim: true), do: JSON.decode!(json))
+    hash = Clawswap.Firefox.hash()
+
+    assert [%{"op" => "hello", "files" => ^hash}, %{"id" => 1, "op" => "voice"}] =
+             for("data: " <> json <- String.split(conn.resp_body, "\n\n", trim: true), do: JSON.decode!(json))
   end
 
   test "a tab and a PR's link name the same session by its session or thread id" do

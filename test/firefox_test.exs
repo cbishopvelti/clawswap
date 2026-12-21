@@ -243,4 +243,67 @@ defmodule Clawswap.FirefoxTest do
     Enum.find(1..50, fn _ -> File.exists?(opened) or (Process.sleep(20) && false) end)
     assert File.read!(opened) == copy <> "\n"
   end
+
+  describe "install_dev" do
+    defp profiles_ini(root) do
+      File.mkdir_p!(Path.join(root, "abc.dev-edition-default"))
+      File.mkdir_p!(Path.join(root, "xyz.default-release"))
+
+      File.write!(Path.join(root, "profiles.ini"), """
+      [Install4F96D1932A9F858E]
+      Default=abc.dev-edition-default
+
+      [Profile1]
+      Name=default-release
+      IsRelative=1
+      Path=xyz.default-release
+
+      [Profile0]
+      Name=dev-edition-default
+      IsRelative=1
+      Path=abc.dev-edition-default
+
+      [General]
+      StartWithLastProfile=1
+      """)
+    end
+
+    test "links Developer Edition's profile to the checkout and lets it load unsigned", %{tmp_dir: dir} do
+      root = Path.join(dir, "firefox")
+      profiles_ini(root)
+      profile = Path.join(root, "abc.dev-edition-default")
+      File.write!(Path.join(profile, "user.js"), ~s|user_pref("mine", 1);\nuser_pref("xpinstall.signatures.required", true);\n|)
+      source = source(dir)
+
+      assert {:ok, ^profile} = Firefox.install_dev(root: root, source: source)
+      assert File.read!(Path.join(profile, "extensions/keys@example.dev")) == source <> "\n"
+      user_js = File.read!(Path.join(profile, "user.js"))
+      assert user_js =~ ~s|user_pref("mine", 1);|
+      assert user_js =~ ~s|user_pref("xpinstall.signatures.required", false);|
+      refute user_js =~ ~s|"xpinstall.signatures.required", true|
+      assert user_js =~ ~s|user_pref("extensions.startupScanScopes", 1);|
+
+      # Again: the same, not twice.
+      assert {:ok, ^profile} = Firefox.install_dev(root: root, source: source)
+      assert File.read!(Path.join(profile, "user.js")) == user_js
+    end
+
+    test "takes a profile by name or folder, and says what's there when it can't find one", %{tmp_dir: dir} do
+      root = Path.join(dir, "firefox")
+      source = source(dir)
+      assert {:error, message} = Firefox.install_dev(root: root, source: source)
+      assert message =~ "No Firefox profiles"
+
+      profiles_ini(root)
+      release = Path.join(root, "xyz.default-release")
+      assert {:ok, ^release} = Firefox.install_dev(root: root, source: source, profile: "default-release")
+      assert {:ok, ^release} = Firefox.install_dev(root: root, source: source, profile: release)
+      assert {:error, message} = Firefox.install_dev(root: root, source: source, profile: "nope")
+      assert message =~ "dev-edition-default, default-release" or message =~ "default-release, dev-edition-default"
+
+      File.write!(Path.join(root, "profiles.ini"), "[Profile0]\nName=default-release\nIsRelative=1\nPath=xyz.default-release\n")
+      assert {:error, message} = Firefox.install_dev(root: root, source: source)
+      assert message =~ "No Firefox Developer Edition profile"
+    end
+  end
 end

@@ -25,7 +25,7 @@ defmodule Clawswap.CLI do
      "The daemon that runs every project's watcher, page and API (clawswap up starts it); stop stops it (--all: every project's session too)"},
     {"reload", "", 0, 0, "After changing clawswap: reinstall the OpenDeck plugin, restart OpenDeck, recompile, restart the daemon"},
     {"firefox", "", 0, 0,
-     "Package the Firefox extension the Claude Code keys need (an .xpi); --sign: have Mozilla sign it as yours, and open it in Firefox to install"},
+     "Install the Firefox extension the Claude Code keys need: --dev loads it unsigned from this checkout in Developer Edition; --sign has Mozilla sign it"},
     {"opendeck", "", 0, 0, "Reinstall the OpenDeck plugins (clawswap's and this project's opendeck_plugins) and restart OpenDeck"},
     {"self-update", "", 0, 0, "Update clawswap itself: git pull its own checkout, then reload (--no-reload: just pull)"},
     {"self-pull", "", 0, 0, "Just git pull clawswap's own checkout (self-update --no-reload): clawswap reload starts using it"},
@@ -64,6 +64,9 @@ defmodule Clawswap.CLI do
     "daemon" => [all: {:boolean, "With stop: end every project's session too"}],
     "smee" => [new: {:boolean, "Make a new smee.io channel of this checkout's own"}],
     "firefox" => [
+      dev:
+        {:boolean, "Install it unsigned, straight from clawswap's checkout, in Firefox Developer Edition (or a Nightly or ESR --profile); updates reload it"},
+      profile: {:string, "name|folder", "With --dev: the Firefox profile (default: Developer Edition's, dev-edition-default)"},
       sign: {:boolean, "Have Mozilla sign it as your own unlisted add-on (with your addons.mozilla.org API key), so release Firefox keeps it"},
       open: {:boolean, "With --sign: open the signed copy in Firefox, which asks to add it (the default; --no-open doesn't)"}
     ],
@@ -212,7 +215,16 @@ defmodule Clawswap.CLI do
   defp dispatch("smee", rest, opts), do: smee(List.first(rest), opts[:new] == true)
   defp dispatch("walk", names, opts), do: walk(names, opts)
   defp dispatch("browser", [], _), do: browser()
-  defp dispatch("firefox", [], opts), do: if(opts[:sign], do: firefox_sign(Keyword.get(opts, :open, true)), else: firefox())
+
+  defp dispatch("firefox", [], opts) do
+    cond do
+      opts[:dev] && opts[:sign] -> fail("clawswap: firefox takes --dev or --sign, not both")
+      opts[:dev] -> firefox_dev(opts[:profile])
+      opts[:sign] -> firefox_sign(Keyword.get(opts, :open, true))
+      true -> firefox()
+    end
+  end
+
   defp dispatch("test", paths, opts), do: browser_tests(paths, opts)
   defp dispatch("layout", [], _), do: layout()
   defp dispatch("reload", [], _), do: reload()
@@ -1147,6 +1159,33 @@ defmodule Clawswap.CLI do
 
     Then open Claude Code (claude.ai/code) in a tab, and the keys follow it. See https://cbishopvelti.github.io/clawswap/opendeck.html#claude-web
     """)
+  end
+
+  # Installs the extension unsigned from the checkout in Developer Edition's profile (or the one named).
+  defp firefox_dev(profile) do
+    case Clawswap.Firefox.install_dev(profile: profile) do
+      {:ok, folder} ->
+        IO.puts("""
+        Installed the Claude Code keys' extension from #{Clawswap.Firefox.source()}
+        in the Firefox profile #{folder}, and let it load unsigned there.
+
+        Restart Firefox Developer Edition (quit it fully, then open it). If its menu (≡) says a new add-on
+        was added, enable it. From then on, clawswap self-update updates it too: it reloads itself from the
+        checkout when the daemon restarts with new extension files. Open Claude Code (claude.ai/code) in a
+        tab of it, and the keys follow it.
+
+        Only Developer Edition, Nightly and ESR load an unsigned extension; release Firefox ignores it.
+        """)
+
+      {:error, message} ->
+        fail("""
+        #{message}
+
+        Firefox Developer Edition on Ubuntu: add Mozilla's apt repository as
+        https://support.mozilla.org/kb/install-firefox-linux shows, then sudo apt install firefox-devedition.
+        Then start it once (firefox-devedition) so it makes its profile, quit it, and run clawswap firefox --dev again.\
+        """)
+    end
   end
 
   # Has Mozilla sign the extension as the user's own unlisted add-on (asking for their API key the first

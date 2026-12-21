@@ -20,8 +20,8 @@ defmodule Clawswap.Firefox do
   @api "https://addons.mozilla.org/api/v5/"
   @keys_page "https://addons.mozilla.org/developers/addon/api/key/"
 
-  @doc "The extension's folder."
-  def source, do: @source
+  @doc "The extension's folder: firefox/clawswap in clawswap's checkout (the `:firefox_source` app env, in tests)."
+  def source, do: Application.get_env(:clawswap, :firefox_source, @source)
 
   @doc "Where Mozilla's API keys are made."
   def keys_page, do: @keys_page
@@ -30,7 +30,7 @@ defmodule Clawswap.Firefox do
   def cache_dir(env \\ System.get_env()), do: Path.join(env["XDG_CACHE_HOME"] || Path.expand("~/.cache"), "clawswap")
 
   @doc "Zips `source` into `xpi` (unsigned, as it is). Returns `xpi`."
-  def pack(xpi, source \\ @source), do: zip(xpi, files(source))
+  def pack(xpi, source \\ source()), do: zip(xpi, files(source))
 
   # The extension's files as `{name, contents}`, in name order.
   defp files(source) do
@@ -45,7 +45,7 @@ defmodule Clawswap.Firefox do
   end
 
   @doc "A hash of the extension's files, which says whether the last signed copy is still them."
-  def hash(source \\ @source) do
+  def hash(source \\ source()) do
     files(source)
     |> Enum.reduce(:crypto.hash_init(:sha256), fn {name, data}, acc ->
       acc |> :crypto.hash_update(<<byte_size(name)::32, name::binary, byte_size(data)::64>>) |> :crypto.hash_update(data)
@@ -55,7 +55,7 @@ defmodule Clawswap.Firefox do
   end
 
   @doc "The extension's id (the manifest's gecko id), which Mozilla files its versions under."
-  def id(source \\ @source), do: manifest(source)["browser_specific_settings"]["gecko"]["id"]
+  def id(source \\ source()), do: manifest(source)["browser_specific_settings"]["gecko"]["id"]
 
   defp manifest(source), do: source |> Path.join("manifest.json") |> File.read!() |> Jason.decode!()
 
@@ -116,7 +116,7 @@ defmodule Clawswap.Firefox do
   (a one-argument function told each step).
   """
   def sign({key, secret}, opts \\ []) do
-    source = Keyword.get(opts, :source, @source)
+    source = Keyword.get_lazy(opts, :source, &source/0)
     dir = Keyword.get(opts, :dir, cache_dir())
     log = Keyword.get(opts, :log, fn _ -> :ok end)
     hash = hash(source)
@@ -375,6 +375,97 @@ defmodule Clawswap.Firefox do
     jti = Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)
     claims = encode.(Jason.encode!(%{iss: key, jti: jti, iat: now, exp: now + 60}))
     "#{header}.#{claims}." <> encode.(:crypto.mac(:hmac, :sha256, secret, "#{header}.#{claims}"))
+  end
+
+  # The prefs `install_dev/1` sets in the profile's user.js: no signature needed (Developer Edition,
+  # Nightly and ESR honour it; release Firefox doesn't), and look in the profile's extensions folder for
+  # changes at startup, where the link to the checkout is.
+  @dev_prefs [{"xpinstall.signatures.required", "false"}, {"extensions.startupScanScopes", "1"}]
+
+  @doc """
+  Installs the extension unsigned, straight from clawswap's checkout, in a Firefox profile: a link file
+  named for the extension's id in the profile's `extensions` folder, holding the folder's path (Firefox
+  reads the extension from there), and prefs in its user.js that let it load unsigned. Firefox picks it up
+  when it next starts. After that, an update to clawswap's checkout is the extension's update: it reloads
+  itself when the daemon's copy of its files differs from what it loaded.
+
+  Only Firefox Developer Edition, Nightly and ESR load an unsigned extension. `{:ok, profile_dir}` or
+  `{:error, message}`.
+
+  Options: `:profile` (a profile's name or folder; the default is Developer Edition's,
+  "dev-edition-default"), `:root` (where profiles.ini is, `~/.mozilla/firefox`) and `:source`.
+  """
+  def install_dev(opts \\ []) do
+    source = Keyword.get_lazy(opts, :source, &source/0)
+    root = Keyword.get_lazy(opts, :root, fn -> Path.join(System.user_home() || Path.expand("~"), ".mozilla/firefox") end)
+
+    with {:ok, profile} <- profile(root, Keyword.get(opts, :profile)) do
+      extensions = Path.join(profile, "extensions")
+      File.mkdir_p!(extensions)
+      File.rm_rf(Path.join(extensions, id(source) <> ".xpi"))
+      File.write!(Path.join(extensions, id(source)), source <> "\n")
+      set_prefs(Path.join(profile, "user.js"), @dev_prefs)
+      {:ok, profile}
+    end
+  end
+
+  @doc "The Firefox profiles under `root` (from its profiles.ini), as `{name, folder}`."
+  def profiles(root) do
+    case File.read(Path.join(root, "profiles.ini")) do
+      {:ok, ini} ->
+        ini
+        |> String.split(~r/^\[/m, trim: true)
+        |> Enum.filter(&String.starts_with?(&1, "Profile"))
+        |> Enum.map(fn section ->
+          fields = for line <- String.split(section, "\n"), [k, v] <- [String.split(String.trim(line), "=", parts: 2)], into: %{}, do: {k, v}
+          folder = if fields["IsRelative"] == "0", do: fields["Path"], else: Path.join(root, fields["Path"] || "")
+          {fields["Name"], folder}
+        end)
+
+      {:error, _} ->
+        []
+    end
+  end
+
+  defp profile(root, wanted) do
+    profiles = profiles(root)
+    names = Enum.map_join(profiles, ", ", &elem(&1, 0))
+
+    cond do
+      wanted && File.dir?(wanted) ->
+        {:ok, Path.expand(wanted)}
+
+      wanted ->
+        case List.keyfind(profiles, wanted, 0) do
+          {_, folder} -> {:ok, folder}
+          nil -> {:error, "No Firefox profile named #{wanted} in #{root} (there are: #{names})"}
+        end
+
+      found = List.keyfind(profiles, "dev-edition-default", 0) ->
+        {:ok, elem(found, 1)}
+
+      profiles == [] ->
+        {:error, "No Firefox profiles in #{root}: install Firefox Developer Edition and start it once, then run this again"}
+
+      true ->
+        {:error,
+         "No Firefox Developer Edition profile (dev-edition-default) in #{root}: start Developer Edition once, or name a profile of a Nightly or ESR with --profile (there are: #{names})"}
+    end
+  end
+
+  # Sets `prefs` in a user.js, replacing earlier lines for the same prefs and keeping the rest.
+  defp set_prefs(user_js, prefs) do
+    names = for {name, _} <- prefs, do: name
+
+    old =
+      case File.read(user_js) do
+        {:ok, text} -> text
+        {:error, _} -> ""
+      end
+
+    kept = for line <- String.split(old, "\n"), line != "", not Enum.any?(names, &String.contains?(line, ~s("#{&1}"))), do: line
+    lines = kept ++ for({name, value} <- prefs, do: ~s|user_pref("#{name}", #{value}); // clawswap firefox --dev|)
+    File.write!(user_js, Enum.join(lines, "\n") <> "\n")
   end
 
   @doc """

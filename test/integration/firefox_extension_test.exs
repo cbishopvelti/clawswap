@@ -32,6 +32,9 @@ defmodule Clawswap.FirefoxExtensionTest do
     extension = Path.join(dir, "extension")
     File.cp_r!(@extension, extension)
     File.write!(Path.join(extension, "config.json"), JSON.encode!(%{daemon: "http://127.0.0.1:#{daemon}", claude: "#{site}/code/"}))
+    # The daemon tells the extension the hash of this copy's files, as it would of the checkout's.
+    Application.put_env(:clawswap, :firefox_source, extension)
+    on_exit(fn -> Application.delete_env(:clawswap, :firefox_source) end)
 
     profile = Path.join(dir, "profile")
     marionette = free_port()
@@ -77,7 +80,7 @@ defmodule Clawswap.FirefoxExtensionTest do
       )
     end
 
-    %{bidi: bidi, claude: claude}
+    %{bidi: bidi, claude: claude, extension: extension, daemon: daemon}
   end
 
   test "the keys press Claude's mic, clear, send and Merge buttons, and type \"screenshot\"", %{bidi: bidi, claude: claude} do
@@ -120,6 +123,18 @@ defmodule Clawswap.FirefoxExtensionTest do
     )
 
     assert {:ok, %{"thread" => "This thread"}} = ClaudeWeb.previous_thread()
+  end
+
+  test "a copy loaded from the checkout reloads itself when the daemon restarts with changed files", c do
+    assert {:ok, %{"typed" => "screenshot"}} = ClaudeWeb.screenshot()
+
+    # An update to the checkout, then the daemon's restart (as clawswap self-update does).
+    background = Path.join(c.extension, "background.js")
+    File.write!(background, String.replace(File.read!(background), ~s(["screenshot"]), ~s(["reloaded"])))
+    stop_supervised!(:daemon)
+    start_supervised!({Bandit, plug: ClawswapWeb.Api, ip: {127, 0, 0, 1}, port: c.daemon, startup_log: false}, id: :daemon)
+
+    eventually(fn -> match?({:ok, %{"typed" => "reloaded"}}, ClaudeWeb.screenshot()) end, 100)
   end
 
   # Opens a tab at `url`, waits for it to load, and returns its browsing context.
