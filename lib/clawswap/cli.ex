@@ -24,7 +24,8 @@ defmodule Clawswap.CLI do
     {"daemon", "[stop]", 0, 1,
      "The daemon that runs every project's watcher, page and API (clawswap up starts it); stop stops it (--all: every project's session too)"},
     {"reload", "", 0, 0, "After changing clawswap: reinstall the OpenDeck plugin, restart OpenDeck, recompile, restart the daemon"},
-    {"firefox", "", 0, 0, "Package the Firefox extension the Claude Code keys need (an .xpi), and say how to install it"},
+    {"firefox", "", 0, 0,
+     "Package the Firefox extension the Claude Code keys need (an .xpi); --sign: have Mozilla sign it as yours, and open it in Firefox to install"},
     {"opendeck", "", 0, 0, "Reinstall the OpenDeck plugins (clawswap's and this project's opendeck_plugins) and restart OpenDeck"},
     {"self-update", "", 0, 0, "Update clawswap itself: git pull its own checkout, then reload (--no-reload: just pull)"},
     {"self-pull", "", 0, 0, "Just git pull clawswap's own checkout (self-update --no-reload): clawswap reload starts using it"},
@@ -62,6 +63,10 @@ defmodule Clawswap.CLI do
     "self-update" => [reload: {:boolean, "Reload after pulling (the default; --no-reload just pulls)"}],
     "daemon" => [all: {:boolean, "With stop: end every project's session too"}],
     "smee" => [new: {:boolean, "Make a new smee.io channel of this checkout's own"}],
+    "firefox" => [
+      sign: {:boolean, "Have Mozilla sign it as your own unlisted add-on (with your addons.mozilla.org API key), so release Firefox keeps it"},
+      open: {:boolean, "With --sign: open the signed copy in Firefox, which asks to add it (the default; --no-open doesn't)"}
+    ],
     "walk" => [headless: {:boolean, "Play them in a Chrome with no window, and exit 1 if one fails"}],
     "test" => [
       watch: {:boolean, "Show Chrome while the tests drive it"},
@@ -207,7 +212,7 @@ defmodule Clawswap.CLI do
   defp dispatch("smee", rest, opts), do: smee(List.first(rest), opts[:new] == true)
   defp dispatch("walk", names, opts), do: walk(names, opts)
   defp dispatch("browser", [], _), do: browser()
-  defp dispatch("firefox", [], _), do: firefox()
+  defp dispatch("firefox", [], opts), do: if(opts[:sign], do: firefox_sign(Keyword.get(opts, :open, true)), else: firefox())
   defp dispatch("test", paths, opts), do: browser_tests(paths, opts)
   defp dispatch("layout", [], _), do: layout()
   defp dispatch("reload", [], _), do: reload()
@@ -1122,24 +1127,18 @@ defmodule Clawswap.CLI do
     end
   end
 
-  # Opens the dev Chrome (its own profile, kept between runs, with a debugging port) at the first server, so
-  # walkthroughs play in a tab of it rather than a window of their own.
   # Zips firefox/clawswap into an .xpi in clawswap's cache, for the Stream Deck's Claude Code keys.
   defp firefox do
-    source = Path.expand("../../firefox/clawswap", __DIR__)
-    cache = System.get_env("XDG_CACHE_HOME") || Path.expand("~/.cache")
-    xpi = Path.join([cache, "clawswap", "clawswap-claude-keys.xpi"])
-    File.mkdir_p!(Path.dirname(xpi))
-    File.rm(xpi)
-    files = for file <- File.ls!(source), do: String.to_charlist(file)
-    {:ok, _} = :zip.create(String.to_charlist(xpi), files, cwd: String.to_charlist(source))
+    source = Clawswap.Firefox.source()
+    xpi = Clawswap.Firefox.pack(Path.join(Clawswap.Firefox.cache_dir(), "clawswap-claude-keys.xpi"))
 
     IO.puts("""
     The Firefox extension for the Claude Code keys: #{xpi}
 
     Firefox only keeps an extension Mozilla has signed. Either:
-      * Sign it once as your own (unlisted, not on the store): addons.mozilla.org/developers, Submit a New
-        Add-on, "On your own", upload the .xpi, then install the signed file it gives you back.
+      * Have Mozilla sign it as your own (unlisted: it isn't on the store): clawswap firefox --sign. It asks
+        for an API key from #{Clawswap.Firefox.keys_page()} the first time, then opens the signed
+        copy in Firefox, which asks to add it.
       * Or, in Firefox Developer Edition, Nightly or ESR: set xpinstall.signatures.required to false in
         about:config, then open the .xpi in Firefox.
       * Or, to try it until Firefox restarts: about:debugging, This Firefox, Load Temporary Add-on, and pick
@@ -1149,6 +1148,59 @@ defmodule Clawswap.CLI do
     """)
   end
 
+  # Has Mozilla sign the extension as the user's own unlisted add-on (asking for their API key the first
+  # time), then opens the signed copy in Firefox to install it.
+  defp firefox_sign(open?) do
+    credentials =
+      case Clawswap.Firefox.credentials() do
+        {:ok, credentials} -> credentials
+        :none -> ask_mozilla_credentials()
+      end
+
+    case Clawswap.Firefox.sign(credentials, log: &IO.puts/1) do
+      {:ok, xpi, how} ->
+        IO.puts(if(how == :kept, do: "The extension hasn't changed since it was last signed: #{xpi}", else: "Signed: #{xpi}"))
+
+        cond do
+          not open? ->
+            IO.puts("Open it in Firefox (File > Open File, or drag it onto a window) to add it.")
+
+          Clawswap.Firefox.open(xpi) == :ok ->
+            IO.puts("Opened it in Firefox: click Add when it asks. Then open Claude Code (claude.ai/code) in a tab.")
+
+          true ->
+            IO.puts("Couldn't open Firefox here; open #{xpi} in it (File > Open File, or drag it onto a window) to add it.")
+        end
+
+      {:error, message} ->
+        fail(message)
+    end
+  end
+
+  defp ask_mozilla_credentials do
+    IO.puts("""
+    Mozilla signs the extension as your own with an API key from your addons.mozilla.org account (free;
+    the add-on stays unlisted, so it's only yours). Make one at #{Clawswap.Firefox.keys_page()}
+    (Generate new credentials), then paste its JWT issuer and JWT secret here. They're kept in
+    #{Clawswap.Firefox.credentials_file()} (only you can read it) for next time; WEB_EXT_API_KEY and
+    WEB_EXT_API_SECRET in the environment are used instead when set.
+    """)
+
+    key = prompt("JWT issuer (user:...): ")
+    secret = prompt("JWT secret: ")
+    Clawswap.Firefox.save_credentials(key, secret)
+    {key, secret}
+  end
+
+  defp prompt(question) do
+    case IO.gets(question) do
+      answer when is_binary(answer) and answer != "\n" -> String.trim(answer)
+      _ -> fail("clawswap: no answer, so nothing was signed")
+    end
+  end
+
+  # Opens the dev Chrome (its own profile, kept between runs, with a debugging port) at the first server, so
+  # walkthroughs play in a tab of it rather than a window of their own.
   defp browser do
     project = project!()
     cache = System.get_env("XDG_CACHE_HOME") || Path.expand("~/.cache")
