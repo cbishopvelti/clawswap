@@ -393,13 +393,13 @@ defmodule Clawswap.Firefox do
   `{:error, message}`.
 
   Options: `:profile` (a profile's name or folder; the default is Developer Edition's,
-  "dev-edition-default"), `:root` (where profiles.ini is, `~/.mozilla/firefox`) and `:source`.
+  "dev-edition-default"), `:root` (where profiles.ini is; `profile_roots/1` without it) and `:source`.
   """
   def install_dev(opts \\ []) do
     source = Keyword.get_lazy(opts, :source, &source/0)
-    root = Keyword.get_lazy(opts, :root, fn -> Path.join(System.user_home() || Path.expand("~"), ".mozilla/firefox") end)
+    roots = if root = opts[:root], do: [root], else: profile_roots()
 
-    with {:ok, profile} <- profile(root, Keyword.get(opts, :profile)) do
+    with {:ok, profile} <- profile(roots, Keyword.get(opts, :profile)) do
       extensions = Path.join(profile, "extensions")
       File.mkdir_p!(extensions)
       File.rm_rf(Path.join(extensions, id(source) <> ".xpi"))
@@ -407,6 +407,17 @@ defmodule Clawswap.Firefox do
       set_prefs(Path.join(profile, "user.js"), @dev_prefs)
       {:ok, profile}
     end
+  end
+
+  @doc """
+  Where Firefox keeps its profiles (and profiles.ini) on Linux: `$XDG_CONFIG_HOME/mozilla/firefox`
+  (`~/.config/mozilla/firefox`), where Firefox 147 and later make new ones, and `~/.mozilla/firefox`, where
+  they were before.
+  """
+  def profile_roots(env \\ System.get_env()) do
+    home = env["HOME"] || System.user_home() || Path.expand("~")
+    config = if env["XDG_CONFIG_HOME"] in [nil, ""], do: Path.join(home, ".config"), else: env["XDG_CONFIG_HOME"]
+    [Path.join(config, "mozilla/firefox"), Path.join(home, ".mozilla/firefox")]
   end
 
   @doc "The Firefox profiles under `root` (from its profiles.ini), as `{name, folder}`."
@@ -427,9 +438,10 @@ defmodule Clawswap.Firefox do
     end
   end
 
-  defp profile(root, wanted) do
-    profiles = profiles(root)
+  defp profile(roots, wanted) do
+    profiles = Enum.flat_map(roots, &profiles/1)
     names = Enum.map_join(profiles, ", ", &elem(&1, 0))
+    where = Enum.join(roots, " or ")
 
     cond do
       wanted && File.dir?(wanted) ->
@@ -438,18 +450,18 @@ defmodule Clawswap.Firefox do
       wanted ->
         case List.keyfind(profiles, wanted, 0) do
           {_, folder} -> {:ok, folder}
-          nil -> {:error, "No Firefox profile named #{wanted} in #{root} (there are: #{names})"}
+          nil -> {:error, "No Firefox profile named #{wanted} in #{where} (there are: #{names})"}
         end
 
       found = List.keyfind(profiles, "dev-edition-default", 0) ->
         {:ok, elem(found, 1)}
 
       profiles == [] ->
-        {:error, "No Firefox profiles in #{root}: install Firefox Developer Edition and start it once, then run this again"}
+        {:error, "No Firefox profiles in #{where}: install Firefox Developer Edition and start it once, then run this again"}
 
       true ->
         {:error,
-         "No Firefox Developer Edition profile (dev-edition-default) in #{root}: start Developer Edition once, or name a profile of a Nightly or ESR with --profile (there are: #{names})"}
+         "No Firefox Developer Edition profile (dev-edition-default) in #{where}: start Developer Edition once, or name a profile of a Nightly or ESR with --profile (there are: #{names})"}
     end
   end
 

@@ -306,4 +306,9 @@ defmodule Clawswap.FirefoxTest do
       assert message =~ "No Firefox Developer Edition profile"
     end
   end
+
+  test "looks for profiles where Firefox 147 and later put them, and where they were before" do
+    assert Firefox.profile_roots(%{"HOME" => "/h"}) == ["/h/.config/mozilla/firefox", "/h/.mozilla/firefox"]
+    assert Firefox.profile_roots(%{"HOME" => "/h", "XDG_CONFIG_HOME" => "/c"}) == ["/c/mozilla/firefox", "/h/.mozilla/firefox"]
+  end
 end
