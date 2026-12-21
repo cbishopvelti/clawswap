@@ -379,19 +379,43 @@ defmodule Clawswap.Firefox do
 
   @doc """
   Opens `xpi` in Firefox, which asks whether to add it (in the window you have open, if Firefox is running).
-  `:ok`, or `{:error, message}` when there's no Firefox to open it in.
+  It opens a copy in your Downloads folder: Ubuntu's snap Firefox can't read hidden folders such as
+  `~/.cache` ("Access to the file was denied"). `{:ok, copy}`, or `{:error, message}` when there's no
+  Firefox to open it in.
+
+  Options: `:downloads` (the folder for the copy; `xdg-user-dir DOWNLOAD`, else `~/Downloads`) and
+  `:firefox` (the Firefox to run; `firefox` on PATH).
   """
-  def open(xpi) do
-    cond do
-      :os.type() == {:unix, :darwin} ->
-        System.cmd("open", ["-a", "Firefox", xpi], stderr_to_stdout: true) |> opened()
+  def open(xpi, opts \\ []) do
+    downloads = Keyword.get_lazy(opts, :downloads, &downloads_dir/0)
+    File.mkdir_p!(downloads)
+    copy = Path.join(downloads, Path.basename(xpi))
+    File.cp!(xpi, copy)
 
-      exe = System.find_executable("firefox") ->
-        # Firefox doesn't return until it quits if it wasn't running, so start it in the background.
-        System.cmd("sh", ["-c", ~s(nohup "$0" "$1" >/dev/null 2>&1 &), exe, xpi]) |> opened()
+    result =
+      cond do
+        opts[:firefox] == nil and :os.type() == {:unix, :darwin} ->
+          System.cmd("open", ["-a", "Firefox", copy], stderr_to_stdout: true) |> opened()
 
-      true ->
-        {:error, "no firefox on PATH"}
+        exe = opts[:firefox] || System.find_executable("firefox") ->
+          # Firefox doesn't return until it quits if it wasn't running, so start it in the background.
+          System.cmd("sh", ["-c", ~s(nohup "$0" "$1" >/dev/null 2>&1 &), exe, copy]) |> opened()
+
+        true ->
+          {:error, "no firefox on PATH"}
+      end
+
+    with :ok <- result, do: {:ok, copy}
+  end
+
+  defp downloads_dir do
+    with exe when is_binary(exe) <- System.find_executable("xdg-user-dir"),
+         {dir, 0} <- System.cmd(exe, ["DOWNLOAD"]),
+         dir = String.trim(dir),
+         true <- dir != "" and dir != System.user_home() do
+      dir
+    else
+      _ -> Path.join(System.user_home() || Path.expand("~"), "Downloads")
     end
   end
 

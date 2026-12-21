@@ -227,4 +227,20 @@ defmodule Clawswap.FirefoxTest do
     env = Map.merge(env, %{"WEB_EXT_API_KEY" => "user:env", "WEB_EXT_API_SECRET" => "e"})
     assert Firefox.credentials(env) == {:ok, {"user:env", "e"}}
   end
+
+  test "open opens a copy in Downloads, which snap Firefox can read", %{tmp_dir: dir} do
+    xpi = Path.join(dir, ".cache/keys-1.0.0.1.xpi")
+    File.mkdir_p!(Path.dirname(xpi))
+    File.write!(xpi, "SIGNED")
+    firefox = Path.join(dir, "firefox")
+    File.write!(firefox, "#!/bin/sh\necho \"$1\" > \"$(dirname \"$0\")/opened\"\n")
+    File.chmod!(firefox, 0o755)
+
+    assert {:ok, copy} = Firefox.open(xpi, downloads: Path.join(dir, "Downloads"), firefox: firefox)
+    assert copy == Path.join(dir, "Downloads/keys-1.0.0.1.xpi")
+    assert File.read!(copy) == "SIGNED"
+    opened = Path.join(dir, "opened")
+    Enum.find(1..50, fn _ -> File.exists?(opened) or (Process.sleep(20) && false) end)
+    assert File.read!(opened) == copy <> "\n"
+  end
 end

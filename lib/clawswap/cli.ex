@@ -1161,15 +1161,16 @@ defmodule Clawswap.CLI do
       {:ok, xpi, how} ->
         IO.puts(if(how == :kept, do: "The extension hasn't changed since it was last signed: #{xpi}", else: "Signed: #{xpi}"))
 
-        cond do
-          not open? ->
-            IO.puts("Open it in Firefox (File > Open File, or drag it onto a window) to add it.")
+        if open? do
+          case Clawswap.Firefox.open(xpi) do
+            {:ok, copy} ->
+              IO.puts("Opened #{copy} in Firefox: click Add when it asks. Then open Claude Code (claude.ai/code) in a tab.")
 
-          Clawswap.Firefox.open(xpi) == :ok ->
-            IO.puts("Opened it in Firefox: click Add when it asks. Then open Claude Code (claude.ai/code) in a tab.")
-
-          true ->
-            IO.puts("Couldn't open Firefox here; open #{xpi} in it (File > Open File, or drag it onto a window) to add it.")
+            {:error, _} ->
+              IO.puts("Couldn't open Firefox here; open #{xpi} in it (File > Open File, or drag it onto a window) to add it.")
+          end
+        else
+          IO.puts("Open it in Firefox (File > Open File, or drag it onto a window) to add it.")
         end
 
       {:error, message} ->
