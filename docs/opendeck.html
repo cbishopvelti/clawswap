@@ -107,6 +107,29 @@ drives</a>.</p>
 <code>clawswap walk</code>: the first one the branch added or changed, else the first one. The key shows its name, the
 step it's on while it plays (amber), and then whether it ran to the end (green) or failed (red).</p>
 
+<h2 id="claude-web">Claude Code on the web: voice, send, merge, screenshot</h2>
+<p>Four keys drive <a href="https://claude.ai/code">Claude Code on the web</a> in the
+<a href="walkthroughs.html#dev-chrome">dev Chrome</a>, over Chrome's debugging port. Open it with
+<code>clawswap browser</code>, sign in to claude.ai there once (it keeps its own profile), and keep Claude Code in a tab
+of it. The keys work on the Claude Code tab you used last, and follow no project.</p>
+<table>
+  <tr><th>Key</th><th>What it does</th></tr>
+  <tr><td><strong>Claude voice</strong></td><td>Starts listening and writes what you say into the prompt, a phrase at a time;
+    tap again to stop. The key turns red, and the page shows “● Listening”, while it listens. It's Chrome's own speech
+    recognition: Chrome asks once for the microphone (or allow it in claude.ai's site settings), and it needs Google
+    Chrome rather than Chromium, which has no key for Google's speech servers.</td></tr>
+  <tr><td><strong>Claude send</strong></td><td>Stops listening, keeping the last phrase, and sends the prompt (Enter).</td></tr>
+  <tr><td><strong>Claude merge</strong></td><td>Hold it for half a second (a tap only flashes an alert): merges the pull
+    request the session made, through GitHub's API with your token, squash if the repo allows it, else a merge commit,
+    else rebase. It's the PR a running project lists with that session's link in its description (the key shows its
+    number), else a branch whose commits name the session in a <code>Claude-Session:</code> trailer. When neither
+    matches, it presses the page's own Merge button, if it shows one.</td></tr>
+  <tr><td><strong>Claude screenshot</strong></td><td>Takes a screenshot of the tab you used last that isn't Claude's (the app
+    you're working on; the key shows its title) and attaches it to the prompt, ready to send with what you say about it.</td></tr>
+</table>
+<p>The keys show “No dev Chrome” or “No Claude tab” when there's nothing to drive, and an alert when a press fails
+(the daemon's log says why). Their only setting is the daemon's address.</p>
+
 <h2 id="projects">Several projects</h2>
 <p>With several projects in the daemon (<a href="usage.html#several">Several projects</a>), each key either follows
 the selected project or is pinned to one:</p>

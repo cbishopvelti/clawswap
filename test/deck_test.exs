@@ -328,6 +328,67 @@ defmodule Clawswap.DeckTest do
     assert_receive {:request, :post, "http://dev/walk", %{name: "login"}}
   end
 
+  test "the Claude Code keys show the dev Chrome's Claude tab and post to the daemon, ignoring a project pin" do
+    me = self()
+    claude = %{"claude" => %{"title" => "Fix it"}, "app" => %{"title" => "My app"}, "listening" => true, "pr" => %{"number" => 12}}
+
+    deck =
+      start(fn
+        :get, "http://dev/claude/web", _ ->
+          {:ok, 200, claude}
+
+        :get, _, _ ->
+          {:ok, 200, @state}
+
+        :post, url, body ->
+          send(me, {:request, url, body})
+          {:ok, 200, %{}}
+      end)
+
+    appear(deck, "v", %{"project" => "other"}, 0, 0, "dev.clawswap.voice")
+    appear(deck, "s", %{}, 0, 1, "dev.clawswap.send")
+    appear(deck, "m", %{}, 0, 2, "dev.clawswap.merge")
+    appear(deck, "x", %{}, 0, 3, "dev.clawswap.screenshot")
+    appear(deck, "b", %{}, 1, 0)
+    Deck.poll(deck)
+
+    assert image("v") =~ "Listening"
+    assert image("s") =~ "Send"
+    assert image("m") =~ "#12"
+    assert image("x") =~ "My app"
+    # They take no branch: the branch key still shows the first one.
+    assert image("b") =~ "claude-main"
+
+    # Voice, send and screenshot act as the key goes down.
+    Deck.handle(deck, %{"event" => "keyDown", "context" => "v", "payload" => %{}})
+    assert_receive {:request, "http://dev/claude/voice", %{}}
+    Deck.handle(deck, %{"event" => "keyUp", "context" => "v", "payload" => %{}})
+    tap_key(deck, "s")
+    assert_receive {:request, "http://dev/claude/send", %{}}
+    assert_receive {:sent, %{event: "showOk", context: "s"}}
+    tap_key(deck, "x")
+    assert_receive {:request, "http://dev/claude/screenshot", %{}}
+
+    # A tap on merge does nothing but say so; a hold merges.
+    tap_key(deck, "m")
+    assert_receive {:sent, %{event: "showAlert", context: "m"}}
+    refute_received {:request, "http://dev/claude/merge", _}
+    assert_received {:later, 500, {:held, "m", _}}
+    Deck.handle(deck, %{"event" => "keyDown", "context" => "m", "payload" => %{}})
+    assert_received {:later, 500, {:held, "m", _} = held}
+    send(deck, held)
+    assert_receive {:request, "http://dev/claude/merge", %{}}
+    assert_receive {:sent, %{event: "showOk", context: "m"}}
+  end
+
+  test "the Claude Code keys say when there's no dev Chrome or Claude tab" do
+    assert Deck.claude_look(:voice, %{"error" => "No dev Chrome"}).status == "No dev Chrome"
+    assert Deck.claude_look(:send, %{"claude" => nil}).status == "No Claude tab"
+    assert Deck.claude_look(:voice, %{"claude" => %{}, "listening" => false}).status == "Tap to talk"
+    assert Deck.claude_look(:screenshot, %{"claude" => %{}, "app" => nil}).status == "No app tab"
+    assert Deck.claude_look(:merge, nil).status == "Connecting"
+  end
+
   test "frames WebSocket messages both ways" do
     frame = WebSocket.frame(String.duplicate("x", 300))
     # Client frames are masked; decode unmasks them.

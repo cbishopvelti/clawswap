@@ -1,8 +1,8 @@
 {
   "Name": "clawswap",
-  "Description": "Switches a dev checkout's branch and restarts its servers, through the clawswap daemon.",
+  "Description": "Switches a dev checkout's branch and restarts its servers, through the clawswap daemon; and drives Claude Code on the web.",
   "Author": "clawswap",
-  "Version": "2.1.0",
+  "Version": "2.2.0",
   "SDKVersion": 2,
   "CodePath": "bin/plugin",
   "Icon": "icons/branch",
@@ -84,6 +84,70 @@
       ],
       "SupportedInMultiActions": false,
       "PropertyInspectorPath": "pi/project.html"
+    },
+    {
+      "UUID": "dev.clawswap.voice",
+      "Name": "Claude voice",
+      "Tooltip": "Talks into Claude Code's prompt in the dev Chrome; tap again to stop (needs clawswap up and clawswap browser)",
+      "Icon": "icons/voice",
+      "States": [
+        {
+          "Image": "icons/voice"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "pi/claude.html"
+    },
+    {
+      "UUID": "dev.clawswap.send",
+      "Name": "Claude send",
+      "Tooltip": "Sends Claude Code's prompt in the dev Chrome (needs clawswap up and clawswap browser)",
+      "Icon": "icons/send",
+      "States": [
+        {
+          "Image": "icons/send"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "pi/claude.html"
+    },
+    {
+      "UUID": "dev.clawswap.merge",
+      "Name": "Claude merge",
+      "Tooltip": "Hold to merge the PR of the Claude Code session in the dev Chrome (needs clawswap up and clawswap browser)",
+      "Icon": "icons/merge",
+      "States": [
+        {
+          "Image": "icons/merge"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "pi/claude.html"
+    },
+    {
+      "UUID": "dev.clawswap.screenshot",
+      "Name": "Claude screenshot",
+      "Tooltip": "Attaches a screenshot of the app's tab to Claude Code's prompt in the dev Chrome (needs clawswap up and clawswap browser)",
+      "Icon": "icons/screenshot",
+      "States": [
+        {
+          "Image": "icons/screenshot"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "pi/claude.html"
     }
   ],
   "CodePathLin": "bin/plugin",
