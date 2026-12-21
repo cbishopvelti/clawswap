@@ -41,6 +41,15 @@ defmodule Clawswap.FirefoxTest.Mozilla do
     end
   end
 
+  defp route(conn, "GET", ["api", "v5", "addons", "addon", _], _, settings, note, _) do
+    note.(:lookup)
+
+    case settings.existing do
+      nil -> send_resp(conn, 404, ~s({"detail": "Not found."}))
+      version -> json(conn, %{latest_unlisted_version: version})
+    end
+  end
+
   defp route(conn, "PUT", ["api", "v5", "addons", "addon", id], body, _, note, _) do
     note.({:submit, id, Jason.decode!(body)})
     json(conn, %{guid: id, version: %{id: 42}})
@@ -49,9 +58,11 @@ defmodule Clawswap.FirefoxTest.Mozilla do
   defp route(conn, "GET", ["api", "v5", "addons", "addon", _, "versions", "42"], _, settings, note, _) do
     note.(:signing)
 
-    if Enum.count(settings.log, &(&1 == :signing)) < 1,
-      do: json(conn, %{id: 42, file: %{status: "unreviewed"}}),
-      else: json(conn, %{id: 42, file: %{status: "public", url: "http://127.0.0.1:#{conn.port}/files/signed.xpi"}})
+    cond do
+      settings.review == :disabled -> json(conn, %{id: 42, file: %{status: "disabled"}})
+      settings.review == :waiting or Enum.count(settings.log, &(&1 == :signing)) < 1 -> json(conn, %{id: 42, file: %{status: "unreviewed"}})
+      true -> json(conn, %{id: 42, file: %{status: "public", url: "http://127.0.0.1:#{conn.port}/files/signed.xpi"}})
+    end
   end
 
   defp route(conn, "GET", ["files", "signed.xpi"], _, _, note, _) do
@@ -70,8 +81,9 @@ defmodule Clawswap.FirefoxTest do
 
   @moduletag :tmp_dir
 
-  defp mozilla(valid \\ true) do
-    {:ok, state} = Agent.start_link(fn -> %{key: "user:1:2", secret: "s3cret", valid: valid, log: []} end)
+  defp mozilla(settings \\ []) do
+    settings = Map.merge(%{key: "user:1:2", secret: "s3cret", valid: true, review: :signs, existing: nil, log: []}, Map.new(settings))
+    {:ok, state} = Agent.start_link(fn -> settings end)
     {:ok, server} = Bandit.start_link(plug: {Mozilla, state}, ip: :loopback, port: 0, startup_log: false)
     {:ok, {_, port}} = ThousandIsland.listener_info(server)
     {state, "http://127.0.0.1:#{port}/api/v5/"}
@@ -133,6 +145,7 @@ defmodule Clawswap.FirefoxTest do
     assert_received {:step, "Uploading" <> _}
 
     assert [
+             :lookup,
              {:upload, "unlisted", "1.0.0.29600000", ["background.js", "manifest.json"]},
              :check,
              :check,
@@ -146,12 +159,48 @@ defmodule Clawswap.FirefoxTest do
     assert {:ok, ^xpi, :kept} = sign(dir, api)
     File.write!(Path.join(dir, "ext/background.js"), "// keys, changed\n")
     assert {:ok, _, :signed} = sign(dir, api, time: 1_776_000_600)
-    assert {:upload, _, "1.0.0.29600010", _} = Agent.get(state, &Enum.at(&1.log, 7))
+    assert {:upload, _, "1.0.0.29600010", _} = Agent.get(state, &Enum.at(&1.log, 8))
+  end
+
+  test "a version Mozilla hasn't signed in time is picked up next time, not sent again", %{tmp_dir: dir} do
+    source(dir)
+    {state, api} = mozilla(review: :waiting)
+
+    assert {:error, message} = sign(dir, api, timeout: 5)
+    assert message =~ "hasn't signed version 1.0.0.29600000 yet"
+    assert message =~ "https://addons.mozilla.org/developers/addons"
+
+    Agent.update(state, &%{&1 | review: :signs, log: []})
+    assert {:ok, xpi, :signed} = sign(dir, api)
+    assert Path.basename(xpi) == "clawswap-claude-keys-1.0.0.29600000.xpi"
+    log = Agent.get(state, & &1.log)
+    refute Enum.any?(log, &match?({:upload, _, _, _}, &1))
+    refute :lookup in log
+  end
+
+  test "picks up a version waiting for Mozilla that it has no note of", %{tmp_dir: dir} do
+    source(dir)
+    {state, api} = mozilla(existing: %{id: 42, version: "1.0.0.29599990", file: %{status: "unreviewed"}})
+
+    assert {:ok, xpi, :signed} = sign(dir, api)
+    assert Path.basename(xpi) == "clawswap-claude-keys-1.0.0.29599990.xpi"
+    assert [:lookup, :signing, :signing, :download] = Agent.get(state, & &1.log)
+  end
+
+  test "a version Mozilla turned down is forgotten, so the next try sends a new one", %{tmp_dir: dir} do
+    source(dir)
+    {state, api} = mozilla(review: :disabled)
+    assert {:error, message} = sign(dir, api)
+    assert message =~ "turned down version 1.0.0.29600000"
+
+    Agent.update(state, &%{&1 | review: :signs, log: []})
+    assert {:ok, _, :signed} = sign(dir, api, time: 1_776_000_600)
+    assert [:lookup, {:upload, _, "1.0.0.29600010", _} | _] = Agent.get(state, & &1.log)
   end
 
   test "says why Mozilla turned it down", %{tmp_dir: dir} do
     source(dir)
-    {_, api} = mozilla(false)
+    {_, api} = mozilla(valid: false)
     assert {:error, message} = sign(dir, api)
     assert message =~ "Mozilla turned it down"
     assert message =~ "Bad manifest"
@@ -177,5 +226,21 @@ defmodule Clawswap.FirefoxTest do
     assert Firefox.credentials(env) == {:ok, {"user:9", "abc"}}
     env = Map.merge(env, %{"WEB_EXT_API_KEY" => "user:env", "WEB_EXT_API_SECRET" => "e"})
     assert Firefox.credentials(env) == {:ok, {"user:env", "e"}}
+  end
+
+  test "open opens a copy in Downloads, which snap Firefox can read", %{tmp_dir: dir} do
+    xpi = Path.join(dir, ".cache/keys-1.0.0.1.xpi")
+    File.mkdir_p!(Path.dirname(xpi))
+    File.write!(xpi, "SIGNED")
+    firefox = Path.join(dir, "firefox")
+    File.write!(firefox, "#!/bin/sh\necho \"$1\" > \"$(dirname \"$0\")/opened\"\n")
+    File.chmod!(firefox, 0o755)
+
+    assert {:ok, copy} = Firefox.open(xpi, downloads: Path.join(dir, "Downloads"), firefox: firefox)
+    assert copy == Path.join(dir, "Downloads/keys-1.0.0.1.xpi")
+    assert File.read!(copy) == "SIGNED"
+    opened = Path.join(dir, "opened")
+    Enum.find(1..50, fn _ -> File.exists?(opened) or (Process.sleep(20) && false) end)
+    assert File.read!(opened) == copy <> "\n"
   end
 end

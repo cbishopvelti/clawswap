@@ -1130,7 +1130,8 @@ defmodule Clawswap.CLI do
   # Zips firefox/clawswap into an .xpi in clawswap's cache, for the Stream Deck's Claude Code keys.
   defp firefox do
     source = Clawswap.Firefox.source()
-    xpi = Clawswap.Firefox.pack(Path.join(Clawswap.Firefox.cache_dir(), "clawswap-claude-keys.xpi"))
+    # In Downloads rather than clawswap's cache: snap Firefox can't open files in hidden folders.
+    xpi = Clawswap.Firefox.pack(Path.join(Clawswap.Firefox.downloads_dir(), "clawswap-claude-keys.unsigned.xpi"))
 
     IO.puts("""
     The Firefox extension for the Claude Code keys: #{xpi}
@@ -1161,15 +1162,18 @@ defmodule Clawswap.CLI do
       {:ok, xpi, how} ->
         IO.puts(if(how == :kept, do: "The extension hasn't changed since it was last signed: #{xpi}", else: "Signed: #{xpi}"))
 
-        cond do
-          not open? ->
-            IO.puts("Open it in Firefox (File > Open File, or drag it onto a window) to add it.")
+        if open? do
+          case Clawswap.Firefox.open(xpi) do
+            {:ok, copy} ->
+              IO.puts("Opened #{copy} in Firefox: click Add when it asks. Then open Claude Code (claude.ai/code) in a tab.")
 
-          Clawswap.Firefox.open(xpi) == :ok ->
-            IO.puts("Opened it in Firefox: click Add when it asks. Then open Claude Code (claude.ai/code) in a tab.")
-
-          true ->
-            IO.puts("Couldn't open Firefox here; open #{xpi} in it (File > Open File, or drag it onto a window) to add it.")
+            {:error, _} ->
+              IO.puts(
+                "Couldn't open Firefox here; open #{Path.join(Clawswap.Firefox.downloads_dir(), Path.basename(xpi))} in it (File > Open File, or drag it onto a window) to add it."
+              )
+          end
+        else
+          IO.puts("Open it in Firefox (File > Open File, or drag it onto a window) to add it.")
         end
 
       {:error, message} ->
