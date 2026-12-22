@@ -169,7 +169,15 @@ defmodule Clawswap.ClaudeWeb do
   @impl true
   def handle_call({:listen, pid}, _from, s) do
     Process.monitor(pid)
-    {:reply, :ok, %{s | listener: pid}}
+    # A command still waiting went to the stream before this one. An extension that reloaded (a daemon with
+    # new files tells it to) lost it, so say so now rather than when it expires. It isn't sent again: the old
+    # copy may have done it.
+    for {_id, {from, timer}} <- s.pending do
+      Process.cancel_timer(timer)
+      GenServer.reply(from, {:error, "The Firefox extension restarted before it answered"})
+    end
+
+    {:reply, :ok, %{s | listener: pid, pending: %{}}}
   end
 
   def handle_call(:report, _from, s), do: {:reply, s.report, s}

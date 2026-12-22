@@ -30,7 +30,7 @@ defmodule Clawswap.ProjectsTest do
     on_exit(fn ->
       System.put_env("PATH", path)
       if token, do: System.put_env("GITHUB_TOKEN", token)
-      Enum.each(repos, &File.rm_rf!(&1.dir))
+      Enum.each(repos, &TestRepo.remove/1)
     end)
 
     me = self()
