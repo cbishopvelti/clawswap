@@ -26,7 +26,7 @@ defmodule Clawswap.FirefoxExtensionTest do
     # The daemon's API, with the extension's go-between.
     start_supervised!(ClaudeWeb)
     daemon = free_port()
-    start_supervised!({Bandit, plug: ClawswapWeb.Api, ip: {127, 0, 0, 1}, port: daemon, startup_log: false}, id: :daemon)
+    start_daemon(daemon)
 
     # A copy of the extension, with a config.json that points it at this daemon and the stand-in page.
     extension = Path.join(dir, "extension")
@@ -162,9 +162,15 @@ defmodule Clawswap.FirefoxExtensionTest do
     background = Path.join(c.extension, "background.js")
     File.write!(background, String.replace(File.read!(background), "[words, command.send === true]", ~s(["reloaded"])))
     stop_supervised!(:daemon)
-    start_supervised!({Bandit, plug: ClawswapWeb.Api, ip: {127, 0, 0, 1}, port: c.daemon, startup_log: false}, id: :daemon)
+    start_daemon(c.daemon)
 
     eventually(fn -> match?({:ok, %{"typed" => "reloaded"}}, ClaudeWeb.type("screenshot")) end, 100)
+  end
+
+  # As the real daemon does, it drops the extension's open stream when it stops: Bandit would wait 15 s for it.
+  defp start_daemon(port) do
+    options = [plug: ClawswapWeb.Api, ip: {127, 0, 0, 1}, port: port, startup_log: false, thousand_island_options: [shutdown_timeout: 500]]
+    start_supervised!({Bandit, options}, id: :daemon)
   end
 
   # Opens a tab at `url`, waits for it to load, and returns its browsing context.

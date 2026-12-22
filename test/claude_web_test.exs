@@ -75,6 +75,19 @@ defmodule Clawswap.ClaudeWebUnitTest do
     assert {422, %{"error" => "No prompt box in the Claude Code tab"}} = api(:post, "/claude/type", %{words: "screenshot"})
   end
 
+  test "a command the extension lost by reloading fails when it's back, not 30 seconds later" do
+    :ok = ClaudeWeb.listen()
+    key = Task.async(fn -> ClaudeWeb.voice() end)
+    assert_receive {:claude_command, %{op: "voice", id: id}}
+
+    extension(fn _ -> {:ok, %{"listening" => true}} end)
+    assert {:error, "The Firefox extension restarted" <> _} = Task.await(key, 1000)
+
+    # The old copy's answer, late, changes nothing, and the next press goes to the new one.
+    ClaudeWeb.done(id, {:ok, %{}})
+    assert {:ok, %{"listening" => true}} = ClaudeWeb.voice()
+  end
+
   test "the extension's reports make the keys' status, with the PR the tab's session made" do
     ClaudeWeb.report(%{"claude" => %{"title" => "Fix", "url" => "https://claude.ai/code/session_7"}, "app" => %{"title" => "Shop"}, "listening" => true})
     view = %{branches: [%{branch: "claude/x", pr: %{number: 4, title: "X", claude: "https://claude.ai/code/session_7"}}]}
