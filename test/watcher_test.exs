@@ -18,7 +18,7 @@ defmodule Clawswap.WatcherTest do
     on_exit(fn ->
       System.put_env("PATH", path)
       if token, do: System.put_env("GITHUB_TOKEN", token)
-      File.rm_rf!(repo.dir)
+      TestRepo.remove(repo)
     end)
 
     start = fn opts ->

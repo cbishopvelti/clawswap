@@ -33,6 +33,13 @@ defmodule Clawswap.TestRepo do
     %{dir: dir, work: work}
   end
 
+  # Deletes the repo, once the watcher's tasks are done: they outlive it, and a git still running in the
+  # repo writes files as they're being deleted.
+  def remove(repo) do
+    Enum.find(1..250, fn _ -> Task.Supervisor.children(Clawswap.TaskSupervisor) == [] || (Process.sleep(20) && false) end)
+    File.rm_rf!(repo.dir)
+  end
+
   def bmx_config, do: Path.expand("../../examples/bmx.exs", __DIR__) |> Code.eval_file() |> elem(0)
 
   def until(check, ms \\ 5000) do

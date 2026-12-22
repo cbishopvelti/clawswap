@@ -9,7 +9,7 @@ defmodule Clawswap.WalkthroughTest do
 
   setup do
     repo = TestRepo.setup()
-    on_exit(fn -> File.rm_rf!(repo.dir) end)
+    on_exit(fn -> TestRepo.remove(repo) end)
     work = repo.work
     write("#{work}/walkthroughs/old.exs", "say \"old\"\n")
     git(work, ["add", "."])
