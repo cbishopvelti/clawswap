@@ -23,6 +23,27 @@ defmodule Clawswap.Integration.BrowserTestsTest do
     assert out =~ "3 features, 0 failures"
   end
 
+  test "pages are refused the browser's location", %{project: project} do
+    File.write!(Path.join(project.work, "browser_tests/location_test.exs"), """
+    defmodule LocationTest do
+      use Clawswap.Feature
+
+      feature "asks where it is", %{session: session} do
+        session
+        |> visit(url("/"))
+        |> execute_script("navigator.geolocation.getCurrentPosition(() => document.title = 'told', e => document.title = 'refused ' + e.code)")
+
+        Process.sleep(2000)
+        assert page_title(session) == "refused 1"
+      end
+    end
+    """)
+
+    {out, code} = Integration.clawswap(project, ["test", "browser_tests/location_test.exs"], headless())
+    assert code == 0, out
+    assert out =~ "1 feature, 0 failures"
+  end
+
   test "a failing feature fails the run, with a screenshot; --only picks features by tag", %{project: project} do
     File.write!(Path.join(project.work, "browser_tests/broken_test.exs"), """
     defmodule BrokenTest do

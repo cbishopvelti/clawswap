@@ -76,8 +76,9 @@ defmodule Clawswap.Walkthrough.Browser do
   @doc """
   Sets Wallaby up for browser tests (`Clawswap.BrowserTests`), which start their own sessions, as many as
   a feature asks for, each in a window of its own (never the dev Chrome): the same Chrome and chromedriver,
-  version check and options as a walkthrough's, failures' screenshots in `screenshots`. Options:
-  `headless`, `size`. Returns `:ok` or `{:error, message}`.
+  version check and options as a walkthrough's, except that pages are refused the browser's location
+  (`no_location/1`), failures' screenshots in `screenshots`. Options: `headless`, `size`. Returns `:ok` or
+  `{:error, message}`.
   """
   def setup_tests(opts \\ []) do
     {width, height} = Keyword.get(opts, :size, {1280, 900})
@@ -87,7 +88,8 @@ defmodule Clawswap.Walkthrough.Browser do
     # wouldn't notice. CLAWSWAP_JS_ERRORS=0 turns it off.
     Application.put_env(:wallaby, :js_errors, env_flag("CLAWSWAP_JS_ERRORS") != false)
     chromedriver = Application.get_env(:wallaby, :chromedriver)
-    Application.put_env(:wallaby, :chromedriver, Keyword.put(chromedriver, :capabilities, capabilities(headless?(opts), width, height)))
+    capabilities = no_location(capabilities(headless?(opts), width, height))
+    Application.put_env(:wallaby, :chromedriver, Keyword.put(chromedriver, :capabilities, capabilities))
     Application.put_env(:wallaby, :screenshot_on_failure, true)
     Application.put_env(:wallaby, :screenshot_dir, Keyword.get(opts, :screenshots, Path.join(System.tmp_dir!(), "clawswap-screenshots")))
     start_wallaby()
@@ -289,6 +291,16 @@ defmodule Clawswap.Walkthrough.Browser do
       loggingPrefs: %{browser: "DEBUG"},
       chromeOptions: options
     }
+  end
+
+  # `capabilities` for a Chrome that refuses pages its location. Headless Chrome gives it without asking,
+  # and looks it up over the network, so a page that uses it would change under a test some seconds in, by
+  # where the machine is and whether it's online. A test that needs a location gives the page one: it
+  # replaces navigator.geolocation.getCurrentPosition.
+  defp no_location(capabilities) do
+    # 2 is "block" (1 allows, 3 asks).
+    prefs = %{"profile.default_content_setting_values.geolocation" => 2}
+    update_in(capabilities.chromeOptions, &Map.put(&1, :prefs, prefs))
   end
 
   defp no_display? do
