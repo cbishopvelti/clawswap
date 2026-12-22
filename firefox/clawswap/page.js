@@ -125,11 +125,35 @@
     return { cleared: true };
   };
 
+  const insertText = (box, words) => {
+    if (document.execCommand("insertText", false, words)) return;
+    box.append(words);
+    box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: words }));
+  };
+
+  // Words of several lines, into a contenteditable prompt with their line breaks kept: each line typed,
+  // with Shift+Enter between them, as you would. Claude's prompt (ProseMirror) takes the key itself and
+  // starts a new line; a box that doesn't gets a line break typed instead.
+  const typeLines = (box, words) => {
+    words.split("\n").forEach((line, i) => {
+      if (i > 0) {
+        const key = { key: "Enter", code: "Enter", keyCode: 13, which: 13, shiftKey: true, bubbles: true, cancelable: true };
+        const taken = !box.dispatchEvent(new KeyboardEvent("keydown", key));
+        box.dispatchEvent(new KeyboardEvent("keyup", key));
+        if (!taken && !document.execCommand("insertLineBreak") && !document.execCommand("insertParagraph")) {
+          box.append(document.createElement("br"));
+        }
+      }
+      if (line) insertText(box, line);
+    });
+  };
+
   // Types `words` at the end of the prompt (after a space, if the prompt has text), as if you had: the
   // words key types its words ("merge", "screenshot", …), and Claude takes it from there. With `andSend`
   // (a words key set to send straight away) it then presses Send, once Claude's page has taken the words
-  // in and has its Send button ready.
+  // in and has its Send button ready. Words of several lines keep their line breaks, and send as one message.
   const type = async (words, andSend) => {
+    words = words.replace(/\r\n?/g, "\n");
     await focus();
     const box = prompt();
     const before = text(box);
@@ -138,9 +162,10 @@
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
       setter.call(box, box.value + insert);
       box.dispatchEvent(new Event("input", { bubbles: true }));
-    } else if (!document.execCommand("insertText", false, insert)) {
-      box.append(insert);
-      box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: insert }));
+    } else if (insert.includes("\n")) {
+      typeLines(box, insert);
+    } else {
+      insertText(box, insert);
     }
     if (!andSend) return { typed: words };
     if (!(await until(() => !!sendButton(), 2000))) throw new Error("Typed the words, but there's no Send button in the Claude Code tab");

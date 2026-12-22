@@ -91,6 +91,8 @@ defmodule Clawswap.DeckTest do
     assert Deck.wrap("Undo for sliders and macros too", 11, 3) == ["Undo for", "sliders and", "macros too"]
     assert Deck.wrap("streamdeck-branch-switcher", 11, 3) == ["streamdeck-", "branch-", "switcher"]
     assert "a b c d e f g h i j k l m n o p q r s t u v w x y z" |> Deck.wrap(5, 2) |> Enum.at(1) |> String.ends_with?("…")
+    # A words key's words of several lines break where they do, blank lines left out.
+    assert Deck.wrap("merge\n\nthen tidy up\r\nthanks", 11, 4) == ["merge", "then tidy", "up", "thanks"]
   end
 
   test "a long branch name shows whole, in smaller type" do

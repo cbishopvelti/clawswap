@@ -112,6 +112,27 @@ defmodule Clawswap.FirefoxExtensionTest do
     assert {:ok, %{"typed" => "it", "sent" => true}} = ClaudeWeb.type_and_send("it")
     assert page.("window.sent.map((t) => t.replace(/\\u00a0/g, ' '))") == ["look at this screenshot", "merge it"]
     assert page.("document.getElementById('prompt').innerText.trim()") == ""
+
+    # Words of several lines keep their line breaks, typed as line breaks into a plain contenteditable…
+    assert {:ok, %{"typed" => "first line\nsecond"}} = ClaudeWeb.type("first line\nsecond")
+    assert page.("document.getElementById('prompt').innerText.trim()") == "first line\nsecond"
+    assert {:ok, %{"cleared" => true}} = ClaudeWeb.clear()
+
+    # …and with Shift+Enter between the lines, as you would, in a prompt that takes the key itself
+    # (Claude's, ProseMirror): sent as one message.
+    page.("""
+    window.newLines = 0;
+    document.getElementById('prompt').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || !e.shiftKey) return;
+      e.preventDefault();
+      window.newLines++;
+      document.execCommand('insertParagraph');
+    });
+    """)
+
+    assert {:ok, %{"sent" => true}} = ClaudeWeb.type_and_send("one\r\ntwo\nthree")
+    assert page.("window.newLines") == 2
+    assert page.("window.sent.at(-1)") == "one\ntwo\nthree"
     assert page.("window.merged") == nil
     refute page.("window.stoppedResponse")
 
