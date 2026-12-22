@@ -8,7 +8,9 @@
   h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #8b93a3; margin: 14px 0 6px; }
   label { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
   label > span { width: 86px; flex-shrink: 0; color: #a3abb8; }
-  input { flex: 1; min-width: 0; background: #2a2f38; color: #eef1f5; border: 1px solid #3a404c; border-radius: 4px; padding: 4px 6px; font: inherit; }
+  input, textarea { flex: 1; min-width: 0; background: #2a2f38; color: #eef1f5; border: 1px solid #3a404c; border-radius: 4px; padding: 4px 6px; font: inherit; }
+  label.top { align-items: flex-start; }
+  textarea { resize: vertical; min-height: 3.2em; }
   input[type=checkbox] { flex: none; min-width: auto; padding: 0; margin: 0; }
   p { color: #8b93a3; margin: 4px 0; line-height: 1.4; }
   code { color: #eef1f5; }
@@ -16,13 +18,14 @@
 </head>
 <body>
   <h2>This key</h2>
-  <label><span>Words</span><input id="words" type="text" placeholder="merge"></label>
+  <label class="top"><span>Words</span><textarea id="words" rows="3" placeholder="merge"></textarea></label>
   <label><span>Send</span><input id="send" type="checkbox"> straight away</label>
   <label><span>Daemon</span><input id="url" type="text" placeholder="http://127.0.0.1:27390"></label>
   <p>Types these words into Claude Code's prompt in Firefox (after a space, if the prompt has text), in the
     box the keys act on, and Claude takes it from there: <code>merge</code>, <code>screenshot</code>, or a
-    sentence of your own. Press Send after it, or say more first; or tick Send, and the key presses
-    Claude's Send button itself as soon as the words are in. The key shows the words.</p>
+    sentence of your own. Words can run to several lines (Enter starts a new one); they go in with
+    Shift+Enter between the lines, as one message. Press Send after it, or say more first; or tick Send, and the key presses
+    Claude's Send button itself as soon as the words are in. The key shows the words, a line at a time.</p>
   <p>Daemon is clawswap's address; leave it empty for the default.</p>
 
 <script>

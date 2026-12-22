@@ -63,17 +63,21 @@ defmodule Clawswap.Deck do
   def project_action, do: @project_action
   def claude_actions, do: @claude_actions
 
-  @doc "Up to `lines` lines of about `width` characters, breaking at spaces, slashes and dashes."
+  @doc """
+  Up to `lines` lines of about `width` characters, breaking at spaces, slashes and dashes, and always
+  at a line break in `text` (a words key's words can run to several lines); blank lines are left out.
+  """
   def wrap(text, width, lines) do
-    words = Regex.scan(~r{[^\s/-]+[\s/-]*}u, text) |> Enum.map(&hd/1)
-
     out =
-      Enum.reduce(words, [""], fn word, [line | done] ->
-        if line != "" and String.length(String.trim_trailing(line <> word)) > width, do: [word, line | done], else: [line <> word | done]
-      end)
-      |> Enum.reverse()
-      |> Enum.map(&String.trim_trailing/1)
-      |> Enum.map(&if(String.length(&1) > width, do: String.slice(&1, 0, width - 1) <> "…", else: &1))
+      text
+      |> String.split(~r/\R/u)
+      |> Enum.map(&String.trim/1)
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.flat_map(&wrap_line(&1, width))
+      |> case do
+        [] -> [""]
+        out -> out
+      end
 
     if length(out) > lines do
       {kept, _} = Enum.split(out, lines)
@@ -81,6 +85,17 @@ defmodule Clawswap.Deck do
     else
       out
     end
+  end
+
+  defp wrap_line(text, width) do
+    words = Regex.scan(~r{[^\s/-]+[\s/-]*}u, text) |> Enum.map(&hd/1)
+
+    Enum.reduce(words, [""], fn word, [line | done] ->
+      if line != "" and String.length(String.trim_trailing(line <> word)) > width, do: [word, line | done], else: [line <> word | done]
+    end)
+    |> Enum.reverse()
+    |> Enum.map(&String.trim_trailing/1)
+    |> Enum.map(&if(String.length(&1) > width, do: String.slice(&1, 0, width - 1) <> "…", else: &1))
   end
 
   # The title's lines, and the font size and line spacing they're drawn at: 18 px when it fits that way,
