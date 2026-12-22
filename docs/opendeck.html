@@ -112,7 +112,9 @@ step it's on while it plays (amber), and then whether it ran to the end (green) 
 <h2 id="claude-web">Claude Code on the web: voice, send, clear, words, threads</h2>
 <p>Nine keys drive <a href="https://claude.ai/code">Claude Code on the web</a> in your everyday Firefox, through
 clawswap's Firefox extension (<code>firefox/clawswap</code>). The extension keeps a link open to the daemon: a key
-press goes to it, and it does the work in the Claude Code tab you used last. The keys follow no project.</p>
+press goes to it, and it does the work in the Claude Code tab you used last. The keys follow no project.
+In a project, the page has two prompt boxes, the orchestrator's and the open thread's: the keys act on the one the
+cursor is in (or was in last), and press that box's own buttons.</p>
 <table>
   <tr><th>Key</th><th>What it does</th></tr>
   <tr><td><strong>Claude voice</strong></td><td>Presses Claude's own mic button: tap to talk, tap again to stop. The key
@@ -126,8 +128,10 @@ press goes to it, and it does the work in the Claude Code tab you used last. The
   <tr><td><strong>Claude focus</strong></td><td>Brings the Claude Code tab (and its window) to the front, with the cursor in
     the prompt. The key shows the thread's title.</td></tr>
   <tr><td><strong>Claude previous thread</strong>, <strong>Claude next thread</strong></td><td>Open the thread above or
-    below the open one in Claude's thread list (the page's links to sessions and project threads, in the order they
-    show), and bring the tab forward.</td></tr>
+    below the open one, and bring the tab forward. In a project they walk the side panel's list of threads in the
+    order it shows them (Working, then Resolved, top to bottom), going back to that list first when the panel has a
+    thread open; with the panel hidden, the orchestrator's lines for the threads it started. Outside a project, the side
+    menu's sessions. At either end the key shows an alert and the open thread stays open.</td></tr>
   <tr><td><strong>Claude orchestrator</strong></td><td>Puts the cursor in the orchestrator's prompt box (the project's own
     chat, where its threads start), so the keys you press next act there, and brings the tab forward. Pressed again,
     it puts the cursor back in the open thread's box, when a thread is open. It opens and closes nothing: the thread you
@@ -140,7 +144,9 @@ press goes to it, and it does the work in the Claude Code tab you used last. The
 <h3 id="firefox-extension">Installing the Firefox extension</h3>
 <p>In Firefox Developer Edition (or a Nightly or ESR), with no signing:</p>
 <pre><code>clawswap firefox --dev</code></pre>
-<p>installs it straight from clawswap's checkout in Developer Edition's profile (<code>--profile</code> names another), and
+<p>installs it straight from clawswap's checkout in Developer Edition's profile, <code>dev-edition-default</code>, which it looks for in
+<code>~/.config/mozilla/firefox</code> (where Firefox 147 and later keep profiles) and <code>~/.mozilla/firefox</code>
+(<code>--profile</code> names another, by its name or its folder), and
 lets that profile load it unsigned and turn it on (<code>xpinstall.signatures.required</code> false, in its
 <code>user.js</code>). Then it restarts Developer Edition (asking first, if it's open; it starts it if it isn't), and
 the extension is running. From then on

@@ -178,7 +178,9 @@ shows Claude what the page looked like.</p>
 <a href="page.html#embed">examples/react-embed</a> into a repo of its own with a few branches, runs
 <code>clawswap up</code> for it in zellij and in tmux, and drives Chrome through the merge marks, the Branches menu, a
 switch, the config editor, the ▶ buttons and a stand-in Stream Deck. They need Chrome, chromedriver, Node.js, tmux and
-zellij, and are left out of <code>mix test</code>:</p>
+zellij, and are left out of <code>mix test</code>. The <a href="opendeck.html#claude-web">Claude Code keys'</a> test
+also needs Firefox (<code>CLAWSWAP_FIREFOX</code> names it when <code>firefox</code> on the PATH isn't the one): it
+installs the extension and presses the keys on a stand-in Claude Code page.</p>
 <pre><code>mix test.integration                                      # headless
 CLAWSWAP_HEADLESS=0 CLAWSWAP_SLOW=800 mix test.integration  # watch them
 tmux -L clawswap-tests attach                             # and the panes, in another terminal</code></pre>
