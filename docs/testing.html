@@ -77,6 +77,8 @@ text wouldn't notice. Errors loading a resource (a 404 image, a refused request)
 don't count. <code>CLAWSWAP_JS_ERRORS=0</code> turns it off.</p>
 <p>Chrome runs headless unless you pass <code>--watch</code> or set <code>CLAWSWAP_HEADLESS=0</code>. Each session
 gets a window of its own and a fresh profile; tests never use the <a href="walkthroughs.html#dev-chrome">dev Chrome</a>.
+Pages are refused the browser's location, which headless Chrome would otherwise look up for real: a test that
+needs one replaces <code>navigator.geolocation.getCurrentPosition</code> with <code>execute_script</code>.
 They need what walkthroughs need: <a href="walkthroughs.html#setup">Chrome and chromedriver</a> of the same major
 version (<code>CLAWSWAP_CHROME</code>, <code>CLAWSWAP_CHROMEDRIVER</code>) and the servers running.</p>
 
