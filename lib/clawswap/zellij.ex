@@ -20,6 +20,10 @@ defmodule Clawswap.Zellij do
   def version_ok?([major, minor, _]), do: major > 0 or minor >= 44
   def version_ok?(_), do: false
 
+  @doc false
+  def near_pane?([major, minor, _]), do: major > 0 or minor >= 45
+  def near_pane?(_), do: false
+
   def check do
     version = version()
 
@@ -83,15 +87,18 @@ defmodule Clawswap.Zellij do
   defp indent(text, n), do: String.replace(text, ~r/^/m, String.duplicate(" ", n))
 
   @doc """
-  The layout `up` opens when the config names none: the servers stacked on the left, the watcher and the
-  other panes on the right. The watcher finds the servers' panes by these names. With a `gate`, the servers
-  wait for it to go (`Clawswap.Multiplexer.gated/2`).
+  The layout `up` opens when the config names none: the servers on the left
+  (`Clawswap.Multiplexer.server_groups/1`), the watcher and the other panes on the right. The watcher finds
+  the servers' panes by these names. With a `gate`, the servers wait for it to go
+  (`Clawswap.Multiplexer.gated/2`).
   """
   def layout(project, gate \\ nil) do
     run = fn name, cwd, [program | args], focus ->
       ~s(pane name=#{kdl(name)} command=#{kdl(program)} cwd=#{kdl(Path.expand(cwd, project.root))}#{if focus, do: " focus=true"} {\n) <>
         ~s(    args #{Enum.map_join(args, " ", &kdl/1)}\n})
     end
+
+    {main, helpers} = Clawswap.Multiplexer.server_groups(project)
 
     pane = fn
       # A pane with no command opens zellij's default shell there.
@@ -102,20 +109,36 @@ defmodule Clawswap.Zellij do
         run.(name, cwd, [keep() | List.wrap(command)], focus)
     end
 
-    servers =
-      project.server_names
-      |> Enum.with_index()
-      |> Enum.map(fn {n, i} -> run.(n, project.servers[n].cwd, Clawswap.Multiplexer.gated(Clawswap.Multiplexer.server_command(project, n), gate), i == 0) end)
+    server = fn n ->
+      run.(n, project.servers[n].cwd, Clawswap.Multiplexer.gated(Clawswap.Multiplexer.server_command(project, n), gate), n == hd(main))
+    end
 
     # From the config's folder, so the watcher loads the same config.
-    watcher = pane.("clawswap", %{command: Clawswap.Multiplexer.watch(project), cwd: Path.dirname(project.file)}, servers == [])
-    side = [watcher | Enum.map(project.pane_names, &pane.(&1, project.panes[&1], false))]
-    column = fn panes, size -> ~s(pane split_direction="horizontal"#{if size, do: ~s( size="#{size}")} {\n#{indent(Enum.join(panes, "\n"), 4)}\n}) end
+    watcher = pane.("clawswap", %{command: Clawswap.Multiplexer.watch(project), cwd: Path.dirname(project.file)}, main == [])
+    size = &if(&1, do: ~s( size="#{&1}%"))
+    group = fn direction, panes, share -> ~s(pane split_direction="#{direction}"#{size.(share)} {\n#{indent(Enum.join(panes, "\n"), 4)}\n}) end
+    # "horizontal" stacks panes, "vertical" puts them side by side.
+    column = &group.("horizontal", &1, &2)
+    row = &group.("vertical", &1, &2)
 
-    body =
-      if servers == [],
-        do: column.(side, nil),
-        else: ~s(pane split_direction="vertical" {\n#{indent(column.(servers, "60%"), 4)}\n#{indent(column.(side, nil), 4)}\n})
+    side =
+      case Enum.map(project.pane_names, &pane.(&1, project.panes[&1], false)) do
+        [] ->
+          column.([watcher], nil)
+
+        others ->
+          share = Clawswap.Multiplexer.watcher_share(length(others) + 1)
+          column.([column.([watcher], share), column.(others, 100 - share)], nil)
+      end
+
+    helpers_share = Clawswap.Multiplexer.helpers_share()
+
+    servers =
+      if helpers == [],
+        do: column.(Enum.map(main, server), 60),
+        else: column.([column.(Enum.map(main, server), 100 - helpers_share), row.(Enum.map(helpers, server), helpers_share)], 60)
+
+    body = if main == [], do: side, else: row.([servers, side], nil)
 
     """
     // Written by clawswap for #{project.name}; set layout in #{project.file} to use your own.
@@ -178,24 +201,55 @@ defmodule Clawswap.Zellij do
   """
   def servers(project, log \\ &IO.puts/1) do
     sockets = socket_env(project)
-    action = fn args -> Run.capture!("zellij", ["--session", project.session, "action" | args], env: sockets) end
+    action_as = fn env, args -> Run.capture!("zellij", ["--session", project.session, "action" | args], env: env ++ sockets) end
+    action = &action_as.([], &1)
 
     # A pane's id is found again each time, since replacing a pane gives the new one a new id.
-    find_pane = fn name ->
-      panes = action.(["list-panes", "--json"]) |> JSON.decode!() |> Enum.reject(& &1["is_plugin"])
+    list = fn -> action.(["list-panes", "--json"]) |> JSON.decode!() |> Enum.reject(& &1["is_plugin"]) end
+
+    find = fn panes, name ->
       match = project.servers[name][:match]
 
       Enum.find(panes, &(&1["title"] == name)) ||
         (match && Enum.find(panes, &Regex.match?(match, "#{&1["terminal_command"]} #{&1["pane_command"]}")))
     end
 
+    # A new pane by the servers', not in the biggest space (zellij's own choice), which would halve the
+    # main server's width. Before 0.45, zellij loses a pane opened with --near-current-pane.
+    open = fn name, command, cwd, panes ->
+      at = for n <- project.server_names, p = find.(panes, n), into: %{}, do: {n, p}
+      place = if near_pane?(version()), do: Clawswap.Multiplexer.place(project, name, Map.keys(at))
+      args = ["--name", name, "--cwd", cwd, "--" | command]
+
+      case place do
+        nil ->
+          action.(["new-pane" | args])
+
+        {neighbour, direction, share} ->
+          out =
+            action_as.([{"ZELLIJ_PANE_ID", to_string(at[neighbour]["id"])}], ["new-pane", "--near-current-pane", "--direction", to_string(direction) | args])
+
+          # It opens at half the neighbour's space, and each resize takes 5% of the tab's height off it. Cosmetic: a
+          # zellij that won't is left at that.
+          tab = panes |> Enum.map(&(&1["pane_y"] + &1["pane_rows"])) |> Enum.max()
+          steps = round((50 - share) / 5 * at[neighbour]["pane_rows"] / tab)
+          resize = &["--session", project.session, "action", "resize", "--pane-id", &1, "decrease", "up"]
+
+          with [id] <- Regex.run(~r/terminal_\d+/, out) do
+            for _ <- 1..steps//1, do: Run.capture("zellij", resize.(id), env: sockets)
+          end
+      end
+    end
+
     # Replaces a pane with one running `command`, closing the old pane (which ends what ran in it). A server
     # the session has no pane for (added to the config after the session started) gets a new pane.
     replace = fn name, command, cwd ->
-      case find_pane.(name) do
+      panes = list.()
+
+      case find.(panes, name) do
         nil ->
           log.(~s(No "#{name}" pane in zellij session #{project.session}; opening one))
-          action.(["new-pane", "--name", name, "--cwd", cwd, "--" | command])
+          open.(name, command, cwd, panes)
 
         pane ->
           action.(["new-pane", "--in-place", "--pane-id", "terminal_#{pane["id"]}", "--close-replaced-pane", "--name", name, "--cwd", cwd, "--" | command])
