@@ -50,8 +50,8 @@ defmodule Clawswap.Tmux do
   end
 
   @doc """
-  The tmux commands that build the session, as one argument list joined by ";": the servers stacked on
-  the left, the watcher and the other panes on the right, as zellij's layout. The watcher finds the
+  The tmux commands that build the session, as one argument list joined by ";": the servers on
+  the left (`Clawswap.Multiplexer.server_groups/1`), the watcher and the other panes on the right, as zellij's layout. The watcher finds the
   servers' panes by these names. Each command names its target, since run from inside tmux they would
   otherwise act on the pane they were run from. With a `gate`, the servers wait for it to go
   (`Clawswap.Multiplexer.gated/2`).
@@ -63,15 +63,17 @@ defmodule Clawswap.Tmux do
       name, %{command: command, cwd: cwd} -> {name, ["-c", Path.expand(cwd, project.root), "--", keep() | List.wrap(command)]}
     end
 
-    servers =
-      Enum.map(project.server_names, fn name ->
-        {name,
-         [
-           "-c",
-           Path.expand(project.servers[name].cwd, project.root),
-           "--" | Clawswap.Multiplexer.gated(Clawswap.Multiplexer.server_command(project, name), gate)
-         ]}
-      end)
+    server = fn name ->
+      {name,
+       [
+         "-c",
+         Path.expand(project.servers[name].cwd, project.root),
+         "--" | Clawswap.Multiplexer.gated(Clawswap.Multiplexer.server_command(project, name), gate)
+       ]}
+    end
+
+    {main, helpers} = Clawswap.Multiplexer.server_groups(project)
+    {main, helpers} = {Enum.map(main, server), Enum.map(helpers, server)}
 
     # From the config's folder, so the watcher loads the same config.
     watcher = pane.("clawswap", %{command: Clawswap.Multiplexer.watch(project), cwd: Path.dirname(project.file)})
@@ -79,16 +81,23 @@ defmodule Clawswap.Tmux do
     t = target(project) <> ":"
     name = fn {n, _} -> ["set-option", "-p", "-t", t, "@clawswap", n] end
 
-    # Each split takes its share from the pane above, so a column of n ends up even.
-    column = fn [_ | rest] = panes ->
-      n = length(panes)
+    add = fn direction, percent, {_, spec} = p -> [["split-window", direction, "-t", t, "-l", "#{percent}%" | spec], name.(p)] end
 
-      rest
-      |> Enum.with_index(1)
-      |> Enum.flat_map(fn {{_, spec} = p, k} -> [["split-window", "-v", "-t", t, "-l", "#{div(100 * (n - k), n - k + 1)}%" | spec], name.(p)] end)
+    # Splits the pane it's in between `panes`, the first of which is already there. Each split takes its
+    # share from the pane before, so they end up even.
+    split = fn direction, [_ | rest] = panes ->
+      n = length(panes)
+      rest |> Enum.with_index(1) |> Enum.flat_map(fn {p, k} -> add.(direction, div(100 * (n - k), n - k + 1), p) end)
     end
 
-    [{_, first_spec} = first | _] = servers ++ side
+    right =
+      case side do
+        [_] -> []
+        [_, next | _] = all -> add.("-v", 100 - Clawswap.Multiplexer.watcher_share(length(all)), next) ++ split.("-v", tl(all))
+      end
+
+    [{_, first_spec} = first | _] = main ++ side
+    top_left = ["select-pane", "-t", t <> ".{top-left}"]
 
     first_pane = [
       ["new-session", "-s", session(project), "-n", project.name | first_spec],
@@ -98,16 +107,15 @@ defmodule Clawswap.Tmux do
     ]
 
     rest =
-      if servers == [] do
-        column.(side)
+      if main == [] do
+        right
       else
-        [{_, watcher_spec} | _] = side
-        # The right-hand column, then back to the first server for the left one.
-        [["split-window", "-h", "-t", t, "-l", "40%" | watcher_spec], name.(watcher)] ++
-          column.(side) ++ if(length(servers) > 1, do: [["select-pane", "-t", t <> ".{top-left}"] | column.(servers)], else: [])
+        # The right-hand column, then back to the first server for the helpers' row, and again for the rest.
+        row = if helpers == [], do: [], else: [top_left | add.("-v", Clawswap.Multiplexer.helpers_share(), hd(helpers))] ++ split.("-h", helpers)
+        add.("-h", 40, watcher) ++ right ++ row ++ if(length(main) > 1, do: [top_left | split.("-v", main)], else: [])
       end
 
-    first_pane ++ rest ++ [["select-pane", "-t", t <> ".{top-left}"]]
+    first_pane ++ rest ++ [top_left]
   end
 
   defp join(commands), do: commands |> Enum.map(&Enum.map(&1, fn a -> arg(a) end)) |> Enum.intersperse([";"]) |> Enum.concat()
@@ -150,12 +158,13 @@ defmodule Clawswap.Tmux do
     # as _, and no pane would be found.
     tmux = fn args -> Run.capture!("tmux", ["-u" | Enum.map(args, &arg/1)], env: socket) end
 
-    find_pane = fn name ->
-      panes =
-        tmux.(["list-panes", "-s", "-t", target(project), "-F", "\#{pane_id}\t\#{@clawswap}\t\#{pane_start_command} \#{pane_current_command}"])
-        |> String.split("\n", trim: true)
-        |> Enum.map(&String.split(&1, "\t"))
+    list = fn ->
+      tmux.(["list-panes", "-s", "-t", target(project), "-F", "\#{pane_id}\t\#{@clawswap}\t\#{pane_start_command} \#{pane_current_command}"])
+      |> String.split("\n", trim: true)
+      |> Enum.map(&String.split(&1, "\t"))
+    end
 
+    find = fn panes, name ->
       match = project.servers[name][:match]
 
       Enum.find(panes, &(Enum.at(&1, 1) == name)) ||
@@ -165,10 +174,20 @@ defmodule Clawswap.Tmux do
     # Kills what runs in the pane and starts `command` there. A server the session has no pane for (added to
     # the config after the session started) gets a new pane, named as `up` names them.
     respawn = fn name, command, cwd ->
-      case find_pane.(name) do
+      panes = list.()
+
+      case find.(panes, name) do
         nil ->
           log.(~s(No "#{name}" pane in tmux session #{project.session}; opening one))
-          id = tmux.(["split-window", "-d", "-t", target(project) <> ":", "-c", cwd, "-P", "-F", "\#{pane_id}", "--" | command]) |> String.trim()
+          ids = for n <- project.server_names, [id | _] <- [find.(panes, n)], into: %{}, do: {n, id}
+
+          split =
+            case Clawswap.Multiplexer.place(project, name, Map.keys(ids)) do
+              nil -> ["-t", target(project) <> ":"]
+              {neighbour, direction, share} -> [if(direction == :down, do: "-v", else: "-h"), "-t", ids[neighbour], "-l", "#{share}%"]
+            end
+
+          id = tmux.(["split-window", "-d" | split] ++ ["-c", cwd, "-P", "-F", "\#{pane_id}", "--" | command]) |> String.trim()
           tmux.(["set-option", "-p", "-t", id, "@clawswap", name])
 
         [id | _] ->

@@ -13,6 +13,7 @@ defmodule Clawswap.TmuxTest do
   test "builds the servers on the left, the watcher and the other panes on the right" do
     cmds = Tmux.commands(Config.normalise(TestRepo.bmx_config(), root: "/work/bmx"))
     names = for ["set-option", "-p", "-t", "=bmx:", "@clawswap", n] <- cmds, do: n
+    # vite has no helpers under it: both have ports.
     assert names == ["phx", "clawswap", "docker", "shell", "vite"]
     # Under env with the marker that finds the port it's on (Clawswap.Ports.marker/2).
     assert ["new-session", "-s", "bmx", "-n", "bmx", "-c", "/work/bmx/backend", "--", "env", "CLAWSWAP_SERVER=bmx/phx", _keep, "iex -S mix phx.server"] =
@@ -23,13 +24,20 @@ defmodule Clawswap.TmuxTest do
   end
 
   test "a pane with no command is a plain shell" do
-    assert ["split-window", "-v", "-t", "=r:", "-l", "50%", "-c", "/r"] in Tmux.commands(Config.normalise([panes: [shell: nil]], root: "/r"))
+    assert ["split-window", "-v", "-t", "=r:", "-l", "65%", "-c", "/r"] in Tmux.commands(Config.normalise([panes: [shell: nil]], root: "/r"))
     assert Config.normalise([panes: [shell: [command: ""]]], root: "/r").panes["shell"].command == nil
   end
 
   test "splits a column evenly" do
     p = Config.normalise([panes: [a: [command: "a"], b: [command: "b"], c: [command: "c"]]], root: "/r")
     assert for(["split-window", "-v", "-t", "=r:", "-l", size | _] <- Tmux.commands(p), do: size) == ["75%", "66%", "50%"]
+  end
+
+  test "a server without a port goes in a short row under the ones with one" do
+    p = Config.normalise([servers: [w: [command: "w", port: 1], a: [command: "a"], v: [command: "v", port: 2], b: [command: "b"]]], root: "/r")
+    cmds = Tmux.commands(p)
+    assert for(["set-option", "-p", "-t", "=r:", "@clawswap", n] <- cmds, do: n) == ["w", "clawswap", "a", "b", "v"]
+    assert for(["split-window", way, "-t", "=r:", "-l", size | _] <- cmds, do: {way, size}) == [{"-h", "40%"}, {"-v", "25%"}, {"-h", "50%"}, {"-v", "50%"}]
   end
 
   test "keeps a ; at the end of an argument" do
@@ -82,6 +90,26 @@ defmodule Clawswap.TmuxTest do
         # Found by its name next time: no second pane.
         assert servers.start.("loader") == :ok
         assert panes.() == ["loader"]
+      after
+        Tmux.kill_session(session)
+      end
+    end
+  end
+
+  test "a server added to the config after up goes under the main one, not beside it" do
+    if System.find_executable("tmux") do
+      session = "clawswap-test-#{System.unique_integer([:positive])}"
+      {_, 0} = System.cmd("tmux", ["new-session", "-d", "-x", "200", "-y", "50", "-s", session, "sleep 60"])
+      {_, 0} = System.cmd("tmux", ["set-option", "-p", "-t", "=#{session}:", "@clawswap", "web"])
+
+      try do
+        config = [session: session, servers: [web: [command: "sleep 61", port: 1], app: [command: "sleep 61"], tunnel: [command: "sleep 61"]]]
+        servers = Tmux.servers(Config.normalise(config, root: System.tmp_dir!()), fn _ -> :ok end)
+        for name <- ["app", "tunnel"], do: servers.start.(name)
+
+        {out, 0} = System.cmd("tmux", ["list-panes", "-t", "=" <> session, "-F", "\#{@clawswap} \#{pane_width} \#{pane_height}"])
+        assert [["web", "200", web], ["app", _, app], ["tunnel", _, app]] = out |> String.split("\n", trim: true) |> Enum.map(&String.split/1)
+        assert String.to_integer(app) * 2 < String.to_integer(web)
       after
         Tmux.kill_session(session)
       end

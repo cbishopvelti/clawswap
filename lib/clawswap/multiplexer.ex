@@ -53,6 +53,46 @@ defmodule Clawswap.Multiplexer do
   end
 
   @doc """
+  The servers as the generated layout places them, `{main, helpers}`: the ones with a port stacked on the
+  left, and under them, in one short row, the ones without (a builder, a tunnel). When none has a port, or
+  all have, there are no helpers.
+  """
+  def server_groups(project) do
+    case Enum.split_with(project.server_names, &project.servers[&1].port) do
+      {[], all} -> {all, []}
+      groups -> groups
+    end
+  end
+
+  @doc "The helpers' row's share of the servers' column, in percent."
+  def helpers_share, do: 25
+
+  @doc """
+  The clawswap pane's share of its column of `n` panes, in percent: a bit less than the others', since its
+  log is short and they are where you type or read.
+  """
+  def watcher_share(n), do: min(35, div(100, n))
+
+  @doc """
+  Where the pane of a server the session has none for goes (one the config gained after `up`), given the
+  servers that have one: `{neighbour, :down | :right, percent}`, its share of the neighbour's space. It's
+  where the generated layout would put it, or near it; nil when no other server has a pane.
+  """
+  def place(project, name, present) do
+    {main, helpers} = server_groups(project)
+    last = fn names -> names |> Enum.filter(&(&1 != name and &1 in present)) |> List.last() end
+    {same, other} = if name in helpers, do: {last.(helpers), last.(main)}, else: {last.(main), last.(helpers)}
+
+    cond do
+      same && name in helpers -> {same, :right, 50}
+      same -> {same, :down, 50}
+      other && name in helpers -> {other, :down, helpers_share()}
+      other -> {other, :down, 50}
+      true -> nil
+    end
+  end
+
+  @doc """
   The session's clawswap pane's command: `clawswap watch`, with the override configs `up` was given (as
   full paths, since the pane runs in the config's folder), so it runs the same project.
   """
