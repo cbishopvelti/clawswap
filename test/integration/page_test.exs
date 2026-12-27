@@ -53,6 +53,8 @@ defmodule Clawswap.Integration.PageTest do
       say "Escape goes back too"
       click css("a.all-projects")
       see css("a.back")
+      # The page shows before its JavaScript has started, and only then listens for Escape.
+      wait_until(fn -> js("return window.clawswapEscape === true") end, message: "The page never listened for Escape")
       press(:escape)
       see css("li.current", text: "main")
       refute_see css("main.projects")
