@@ -265,6 +265,10 @@ defmodule Clawswap.Walkthrough.Browser do
     # How long a command waits for what it looks for (a dev server coming back after a switch can be slow).
     Application.put_env(:wallaby, :max_wait_time, env_int("CLAWSWAP_WAIT") || 10_000)
     Application.put_env(:wallaby, :base_url, "")
+    # Wallaby's HTTP client sends a command's headers and body one after the other, and without nodelay the
+    # system holds the body back until chromedriver has acknowledged the headers, about 40 ms: longer than
+    # most commands take, and Wallaby sends one or two for each thing a test does.
+    Application.put_env(:wallaby, :hackney_options, hackney: [pool: :wallaby_pool, connect_options: [nodelay: true]])
 
     chromedriver =
       [path: System.get_env("CLAWSWAP_CHROMEDRIVER") || "chromedriver", binary: System.get_env("CLAWSWAP_CHROME")]
