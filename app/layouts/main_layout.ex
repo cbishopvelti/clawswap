@@ -5,6 +5,8 @@ defmodule ClawswapWeb.MainLayout do
 
   alias Hologram.UI.Runtime
 
+  state(:port, :integer)
+
   # The daemon's port goes in the tab's title, so tabs of daemons on different ports can be told apart.
   def init(_props, component, _server), do: put_state(component, :port, Clawswap.Application.port() || 27390)
 

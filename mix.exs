@@ -34,7 +34,7 @@ defmodule Clawswap.MixProject do
   defp deps do
     [
       {:bandit, "~> 1.5"},
-      {:hologram, "~> 0.12"},
+      {:hologram, "~> 0.13.6"},
       {:jason, "~> 1.4"},
       {:phoenix, "~> 1.7"},
       # Drives Chrome through chromedriver, for walkthroughs (Clawswap.Walkthrough) and the browser tests.

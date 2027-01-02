@@ -37,6 +37,20 @@ defmodule ClawswapWeb.StreamDeck do
   # at once, as a click does (`ClawswapWeb.BranchesPage`).
   prop(:page_project, :string, default: nil)
 
+  state(:deck, :map)
+  state(:keys, :string)
+  state(:tab, :any)
+  state(:model, :any)
+  state(:count, :integer)
+  state(:size, :integer)
+  state(:sent, :map)
+  state(:pressed, :list)
+  state(:holds, :map)
+  state(:marks, :map)
+  state(:presses, :integer)
+  state(:beat, :integer)
+  state(:message, :any)
+
   @vendor 0x0FD9
   # Product id => {name, number of keys, key size in pixels}.
   @models %{
@@ -61,7 +75,7 @@ defmodule ClawswapWeb.StreamDeck do
   # The tab that has the deck says so this often (Clawswap.DeckOwner forgets a claim after a minute).
   @beat_ms 20_000
 
-  def init(props, component, server) do
+  def init(_props, component, server) do
     deck = View.deck()
 
     component =
@@ -80,8 +94,7 @@ defmodule ClawswapWeb.StreamDeck do
         marks: %{},
         presses: 0,
         beat: 0,
-        message: nil,
-        page_project: props.page_project
+        message: nil
       )
       |> put_action(:reconnect)
 
@@ -387,7 +400,7 @@ defmodule ClawswapWeb.StreamDeck do
 
   # On the page of the project the key switches, the page shows it running before the server hears of it.
   defp show_switching(component, project, branch) do
-    if project != nil and project == component.state.page_project,
+    if project != nil and project == component.props.page_project,
       do: put_action(component, name: :switching, target: "page", params: %{branch: branch}),
       else: component
   end

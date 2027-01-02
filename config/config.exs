@@ -14,3 +14,7 @@ config :clawswap, ClawswapWeb.Endpoint,
 
 config :logger, :console, format: "[$level] $message\n"
 config :phoenix, :json_library, Jason
+
+# Hologram only lets a page be framed by its own origin unless told otherwise, and clawswap's are made to be
+# framed by your app's pages (docs/page.html#embed), which are on other ports.
+config :hologram, content_security_policy: [frame_ancestors: false]
