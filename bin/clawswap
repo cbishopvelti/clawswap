@@ -49,6 +49,23 @@ pinned() {
   return 1
 }
 
+# Fetches clawswap's own deps when its mix.exs or mix.lock isn't the one they were last fetched for, as after
+# a git pull in its checkout or in a fresh clone; mix refuses to start on out-of-date deps. If it fails
+# (offline, say), mix has the last word on whether the deps there will do. It writes to stderr, to keep out
+# of output a script reads.
+fetch_deps() {
+  want=$(cat mix.exs mix.lock | cksum)
+  [ "$want" = "$(cat deps/.fetched 2>/dev/null)" ] && return 0
+  echo "clawswap: Fetching clawswap's deps (mix deps.get in $tool)" >&2
+  own mix deps.get >&2 && echo "$want" > deps/.fetched
+  return 0
+}
+
+case "${1:-}" in
+  doctor) ;;
+  *) fetch_deps ;;
+esac
+
 case "${1:-}" in
   up)
     # mix gets the session ready; zellij or tmux then needs this terminal, so it runs from here.
