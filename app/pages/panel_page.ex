@@ -14,6 +14,8 @@ defmodule ClawswapWeb.PanelPage do
 
   layout(ClawswapWeb.PanelLayout)
 
+  state(:id, :string)
+
   def init(params, component, _server), do: put_state(component, :id, params.project)
 
   def template do

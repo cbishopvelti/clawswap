@@ -22,6 +22,12 @@ defmodule ClawswapWeb.BranchesPage do
 
   layout(ClawswapWeb.MainLayout)
 
+  state(:id, :string)
+  state(:view, :any)
+  state(:server, :any)
+  state(:pending, :any)
+  state(:message, :any)
+
   def init(params, component, server) do
     id = params.project
 

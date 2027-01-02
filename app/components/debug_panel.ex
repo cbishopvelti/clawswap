@@ -17,6 +17,13 @@ defmodule ClawswapWeb.DebugPanel do
   prop(:project, :string)
   prop(:foldable, :boolean, default: true)
 
+  state(:view, :map)
+  state(:message, :any)
+  state(:code, :string)
+  state(:headless, :boolean)
+  state(:placeholder, :string)
+  state(:open, :boolean)
+
   # What the panel shows of a project that isn't running.
   @closed %{browser: "closed", headless: false, busy: nil, walk: nil, log: [], tabs: [], url: nil, title: nil, shot: 0}
 
@@ -28,7 +35,7 @@ defmodule ClawswapWeb.DebugPanel do
     view = DebugView.page(if(debugger, do: Debugger.state(debugger), else: @closed), project)
 
     component =
-      put_state(component, project: props.project, view: view, message: nil, code: "", headless: Browser.headless?(), placeholder: @placeholder, open: true)
+      put_state(component, view: view, message: nil, code: "", headless: Browser.headless?(), placeholder: @placeholder, open: true)
 
     {component, put_subscription(server, {:clawswap_debug, props.project})}
   end
@@ -138,7 +145,7 @@ defmodule ClawswapWeb.DebugPanel do
 
     component
     |> put_state(:code, "")
-    |> put_command(:run, code: code, project: component.state.project)
+    |> put_command(:run, code: code, project: component.props.project)
   end
 
   def command(:open, params, server), do: answer(server, Debugger.open(via(params), headless: params.headless))

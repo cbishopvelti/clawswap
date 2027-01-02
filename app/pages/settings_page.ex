@@ -15,6 +15,19 @@ defmodule ClawswapWeb.SettingsPage do
 
   layout(ClawswapWeb.MainLayout)
 
+  state(:id, :string)
+  state(:schema, :any)
+  state(:file, :string)
+  state(:format, :string)
+  state(:values, :map)
+  state(:code, :map)
+  state(:rows, :map)
+  state(:next, :integer)
+  state(:load_error, :any)
+  state(:message, :any)
+  state(:error, :any)
+  state(:saving, :boolean)
+
   def init(params, component, _server) do
     put_state(component, Map.merge(%{id: params.project, schema: Form.schema(), message: nil, error: nil, saving: false}, form(params.project)))
   end

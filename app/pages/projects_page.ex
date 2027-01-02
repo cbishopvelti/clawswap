@@ -23,6 +23,11 @@ defmodule ClawswapWeb.ProjectsPage do
 
   layout(ClawswapWeb.MainLayout)
 
+  state(:projects, :list)
+  state(:back, :any)
+  state(:message, :any)
+  state(:devices, :map)
+
   def init(_params, component, server) do
     projects = View.index()
 
